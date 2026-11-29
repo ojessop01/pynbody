@@ -84,6 +84,11 @@ These numbers are independent of ``number_of_threads``, and are set in the :ref:
 * in the ``[hdf-bulk-read]`` section, ``decode-threads`` and ``io-threads`` play the same roles, with the limits
   behind ``auto`` in ``max-decode-threads`` and ``parallel-filesystem-io-threads``.
 
+On some parallel filesystems, read-ahead fetches much of a RAMSES output that is not wanted. Setting ``direct-io`` to
+``True`` in the ``[ramses]`` section avoids this by bypassing the operating system's page cache, where that is
+supported. This can make the first read of an output much faster, but reading it again many times slower, since
+nothing is cached. It is off by default, so compare the two on your own filesystem.
+
 The default configuration file describes these and related options, such as the memory that decoding may use.
 The reading threads release the GIL, so even on an ordinary build of Python the input and decoding of a file go
 on at the same time as each other, and as any Python code of your own.

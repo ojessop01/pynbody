@@ -27,6 +27,7 @@ import numpy as np
 
 from ... import config_parser
 from ...util.bulk_read import filesystem
+from ...util.bulk_read.direct import open_direct
 from ...util.bulk_read.pipeline import Job, ReadStrategy, perform_tasks
 from . import _kernels as kernels
 
@@ -59,7 +60,8 @@ def _read_config():
 
     return {'parallel-read': option('parallel-read', 8), 'io-threads': option('io-threads', 'auto'),
             'read-gap': option('read-gap', 'auto', 0),
-            'hydro-loading': choice('hydro-loading', 'requested', ('requested', 'all'))}
+            'hydro-loading': choice('hydro-loading', 'requested', ('requested', 'all')),
+            'direct-io': choice('direct-io', 'false', ('true', 'false')) == 'true'}
 
 
 config = _read_config()
@@ -69,7 +71,8 @@ everything is done in the calling thread. ``io-threads`` is the number of thread
 on a parallel filesystem and one otherwise (the rule used for HDF5 files: see
 :mod:`pynbody.util.bulk_read.filesystem`). ``read-gap`` is the read gap in bytes, or ``auto`` (see
 :func:`read_gap`). ``hydro-loading`` is ``requested`` to read only the hydro, gravity or RT variable asked for (with
-the other components of a vector), or ``all`` to read every variable of the file at once."""
+the other components of a vector), or ``all`` to read every variable of the file at once. ``direct-io`` is whether
+to bypass the page cache (see :mod:`pynbody.util.bulk_read.direct`)."""
 
 
 def choose_strategy(paths: list[str], num_jobs: int, max_job_nbytes: int) -> ReadStrategy:
@@ -141,7 +144,7 @@ class _Task:
     def file(self, path):
         if path != self._path:
             self._close()
-            self._file = open(path, 'rb')
+            self._file = open_direct(path) if config['direct-io'] else open(path, 'rb')
             self._path = path
         return self._file
 
