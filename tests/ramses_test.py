@@ -963,6 +963,44 @@ def test_thread_options_accept_any_number(monkeypatch):
     assert _execute.choose_strategy(["/data/a"], 10, 1000).io_threads == 1
 
 
+@pytest.mark.parametrize("value, expected", [(None, False), ("False", False), ("True", True), ("true", True),
+                                             ("maybe", False)])
+def test_direct_io_option(monkeypatch, caplog, value, expected):
+    from pynbody.snapshot.ramses import _execute
+
+    class Config:
+        def get(self, section, name, fallback):
+            return value if name == "direct-io" and value is not None else fallback
+
+    monkeypatch.setattr(_execute, "config_parser", Config())
+    assert _execute._read_config()["direct-io"] is expected
+    assert ("Ignoring" in caplog.text) == (value == "maybe")
+
+
+@pytest.mark.filterwarnings(r"ignore:Assumed times to be in conformal units.*:UserWarning")
+@pytest.mark.filterwarnings(r"ignore:Namelist file either not found.*:UserWarning")
+@pytest.mark.parametrize("threads", [(1,), (4, 3)], ids=["serial", "threaded"])
+@pytest.mark.parametrize("kwargs", [{}, {"cpus": [7, 2, 11]}, {"maxlevel": 9}], ids=["all", "cpus", "maxlevel"])
+def test_direct_io_reads_the_same(ramses_read_threads, monkeypatch, threads, kwargs):
+    from pynbody.snapshot.ramses import _execute
+    ramses_read_threads(*threads)
+    expected = _all_ramses_arrays(pynbody.load("testdata/ramses/output_00080", **kwargs))
+    opened = []
+
+    def open_direct(path):
+        opened.append(path)
+        return direct.open_direct(path)
+
+    from pynbody.util.bulk_read import direct
+    monkeypatch.setattr(_execute, "open_direct", open_direct)
+    monkeypatch.setitem(_execute.config, "direct-io", True)
+    arrays = _all_ramses_arrays(pynbody.load("testdata/ramses/output_00080", **kwargs))
+    assert {os.path.basename(path).split("_")[0] for path in opened} >= {"amr", "hydro", "part"}
+    assert arrays.keys() == expected.keys()
+    for k in expected:
+        np.testing.assert_array_equal(arrays[k], expected[k], err_msg=str(k))
+
+
 @pytest.mark.filterwarnings(r"ignore:Assumed times to be in conformal units.*:UserWarning")
 @pytest.mark.filterwarnings(r"ignore:Namelist file either not found.*:UserWarning")
 def test_large_read_gap_reads_the_same(monkeypatch, caplog):
