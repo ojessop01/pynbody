@@ -262,27 +262,26 @@ class GrafICSnap(SimSnap):
                 sliced_data = np.fromfile(f, data_type, readlen)
                 target_buffer[mem_index] = sliced_data[buf_index]
 
-      def _load_array(self, name, fam=None):
-  
-      if fam is not family.dm and fam is not None:
-          raise OSError("Only DM particles supported")
-  
-      if name == "mass":
-          self._derive_mass()
-      elif name == "pos":
-          self._derive_pos()
-      elif name == "vel":
-          self._derive_vel()
-      elif name == "iord":
-          self._read_iord()
-      elif name == "deltab":
-          self._read_deltab()
-      elif name == "deltac":
-          self._read_deltac()
-      elif name == "refmap":
-          self._read_refmap()
-      elif name == "pvar":
-          self._read_pvar()
-      else:
-          raise OSError("No such array")
+    def _load_array(self, name, fam=None):
 
+        if fam is not family.dm and fam is not None:
+            raise OSError("Only DM particles supported")
+
+        if name == "mass":
+            self._derive_mass()
+        elif name == "pos":
+            self._derive_pos()
+        elif name == "vel":
+            self._derive_vel()
+        elif name == "iord":
+            self._read_iord()
+        elif name == "deltab":
+            self._read_deltab()
+        elif name == "deltac":
+            self._read_deltac()
+        elif name == "refmap":
+            self._read_refmap()
+        elif name == "pvar":
+            self._read_pvar()
+        else:
+            raise OSError("No such array")
