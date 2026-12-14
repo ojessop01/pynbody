@@ -448,6 +448,9 @@ def test_shared_array_ownership():
 
 
 
+_posix_only = pytest.mark.skipif(platform.system() == 'Windows', reason="Tests POSIX-specific behaviour")
+
+
 @pytest.fixture
 def clean_up_test_protection():
     import platform
@@ -472,36 +475,98 @@ def test_shared_arrays_cleaned_on_exit(clean_up_test_protection):
     _assert_shared_memory_cleaned_up()
 
 
-def _test_shared_arrays_cleaned_on_terminate():
+def _test_shared_arrays_cleaned_on_signal(signal_name):
     # designed to run in a completely separate python process (i.e. not a subprocess of the test process)
     ar = shared.make_shared_array((10,), dtype=np.int32, zeros=True, fname="pynbody-test-cleanup")
 
-    # send SIGTERM to ourselves:
-    os.kill(os.getpid(), signal.SIGTERM)
+    os.kill(os.getpid(), getattr(signal, signal_name))
 
     # wait to die...
     time.sleep(2.0)
 
 
-def test_shared_arrays_cleaned_on_kill(clean_up_test_protection):
-    stderr = _run_function_externally("_test_shared_arrays_cleaned_on_terminate")
+@pytest.mark.parametrize("signal_name", [
+    "SIGTERM",
+    pytest.param("SIGHUP", marks=_posix_only),
+    pytest.param("SIGKILL", marks=_posix_only)
+])
+def test_shared_arrays_cleaned_on_kill(clean_up_test_protection, signal_name):
+    returncode = _run_function_externally("_test_shared_arrays_cleaned_on_signal", signal_name)
+
+    if platform.system() != 'Windows':
+        # the process must actually have been terminated by the signal, rather than have swallowed it
+        assert returncode == -getattr(signal, signal_name)
+
     _assert_shared_memory_cleaned_up()
 
 
+def _test_ignored_sighup_stays_ignored():
+    signal.signal(signal.SIGHUP, signal.SIG_IGN) # this is what nohup does
+    ar = shared.make_shared_array((10,), dtype=np.int32, zeros=True, fname="pynbody-test-cleanup")
+    os.kill(os.getpid(), signal.SIGHUP)
+    time.sleep(0.1)
+    assert shared.get_num_shared_arrays_owned() == 1
+
+
+@_posix_only
+def test_ignored_sighup_stays_ignored(clean_up_test_protection):
+    assert _run_function_externally("_test_ignored_sighup_stays_ignored") == 0
+
+
+def _set_event_then_sleep(event):
+    event.set()
+    time.sleep(30.0)
+
+
+def _test_terminated_fork_leaves_parent_shared_memory():
+    import multiprocessing as mp
+    ar = shared.make_shared_array((10,), dtype=np.int32, zeros=True, fname="pynbody-test-cleanup")
+
+    context = mp.get_context('fork')
+    child_is_running = context.Event()
+    child = context.Process(target=_set_event_then_sleep, args=(child_is_running,))
+    child.start()
+    assert child_is_running.wait(10.0)
+    child.terminate()
+    child.join(5.0)
+    try:
+        assert child.exitcode == -signal.SIGTERM
+    finally:
+        child.kill()
+
+    assert _shared_memory_exists() # i.e. the child hasn't deleted our memory
+
+
+@_posix_only
+def test_terminated_fork_leaves_parent_shared_memory(clean_up_test_protection):
+    assert _run_function_externally("_test_terminated_fork_leaves_parent_shared_memory") == 0
+
+
+def _shared_memory_exists():
+    try:
+        shared.make_shared_array((10,), dtype=np.int32, zeros=False,
+                                 fname="pynbody-test-cleanup", create=False)
+    except shared.SharedArrayNotFound:
+        return False
+    return True
+
+
 def _assert_shared_memory_cleaned_up():
-    with pytest.raises(pynbody.array.shared.SharedArrayNotFound):
-        _ = shared.make_shared_array((10,), dtype=np.int32, zeros=False,
-                                     fname="pynbody-test-cleanup", create=False)
+    # After a SIGKILL, cleaning up is down to python's resource tracker process, so may take a moment
+    deadline = time.time() + 10.0
+    while _shared_memory_exists() and time.time() < deadline:
+        time.sleep(0.05)
+    assert not _shared_memory_exists()
 
 
-def _run_function_externally(function_name):
+def _run_function_externally(function_name, *args):
     pwd = os.path.dirname(__file__)
     python = sys.executable
     import subprocess
     process = subprocess.Popen([python, "-c",
-                                f"from array_test import {function_name}; {function_name}()"]
+                                f"from array_test import {function_name}; {function_name}(*{args!r})"]
                                , cwd=pwd)
-    process.wait()
+    return process.wait()
 
 
 def test_ufunc_multi_input():

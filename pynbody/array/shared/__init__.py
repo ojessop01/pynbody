@@ -127,7 +127,7 @@ def make_shared_array(dims, dtype, zeros=False, fname=None, create=True,
         num_bytes = size * np.dtype(dtype).itemsize
 
     if create:
-        _register_sigterm_handler()
+        _register_signal_handlers()
         if offset is not None:
             raise ValueError("Offset only valid when opening an existing shared array")
         if strides is not None:
@@ -189,18 +189,37 @@ def delete_dangling_shared_memory():
     _owned_shared_memory_names = []
     _platform_detail.cleanup_all_shared_memory()
 
-_sigterm_handler_is_registered = False
+# SIGTERM is sent by e.g. batch schedulers and multiprocessing pools; SIGHUP when a terminal or ssh session is closed.
+# (SIGHUP does not exist on Windows.)
+_cleanup_signals = [getattr(signal, name) for name in ('SIGTERM', 'SIGHUP') if hasattr(signal, name)]
 
-def _sigterm_handler(signum, frame):
-    delete_dangling_shared_memory()
+_signal_handlers_are_for_pid = None
 
-def _register_sigterm_handler():
-    """Registers a handler to clean up shared memory in the event of a SIGTERM signal."""
-    global _sigterm_handler_is_registered
-    if not _sigterm_handler_is_registered:
-        # On Windows, SIGTERM handling is limited, but we'll still register it
-        signal.signal(signal.SIGTERM, _sigterm_handler)
-        _sigterm_handler_is_registered = True
+def _cleanup_signal_handler(signum, frame):
+    # A forked child inherits this handler, but the shared memory remains the responsibility of the parent
+    if _signal_handlers_are_for_pid == os.getpid():
+        delete_dangling_shared_memory()
+    # Restore the default action and resend the signal, so that it still terminates the process
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+def _register_signal_handlers():
+    """Registers a handler to clean up shared memory in the event of a SIGTERM or SIGHUP signal."""
+    global _signal_handlers_are_for_pid
+    if _signal_handlers_are_for_pid != os.getpid():
+        for signum in _cleanup_signals:
+            # Only replace the default action: the user may have their own handler, or be ignoring SIGHUP using nohup
+            if signal.getsignal(signum) == signal.SIG_DFL:
+                signal.signal(signum, _cleanup_signal_handler)
+        _signal_handlers_are_for_pid = os.getpid()
+
+def _forget_inherited_shared_memory():
+    """Disown shared memory inherited from a parent process through fork, so that this process doesn't delete it."""
+    global _owned_shared_memory_names
+    _owned_shared_memory_names = []
+
+if hasattr(os, 'register_at_fork'): # not available on Windows
+    os.register_at_fork(after_in_child=_forget_inherited_shared_memory)
 
 def get_num_shared_arrays_owned():
     """Returns the number of shared arrays currently owned by this process.

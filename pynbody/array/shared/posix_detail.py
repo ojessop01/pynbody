@@ -9,8 +9,26 @@ multiprocessing.shared_memory) handles the system calls correctly on all POSIX p
 
 import mmap
 import os
+from multiprocessing import resource_tracker
 
 import _posixshmem
+
+# Names currently registered with python's resource tracker by this process
+_tracked_names = set()
+
+
+def _track(name):
+    """Ask python's resource tracker to delete the named segment if this process dies without doing so.
+
+    The tracker is a separate process, so it works even if this one crashes or is killed with SIGKILL."""
+    resource_tracker.register(name, "shared_memory")
+    _tracked_names.add(name)
+
+
+def _untrack(name):
+    if name in _tracked_names:
+        _tracked_names.remove(name)
+        resource_tracker.unregister(name, "shared_memory")
 
 
 def create_shared_memory(name, size):
@@ -25,6 +43,8 @@ def create_shared_memory(name, size):
         )
     except OSError as e:
         raise OSError(e.errno, f"Failed to create shared memory segment {name}: {e.strerror}")
+
+    _track(name)
     
     # Set the size of the shared memory object
     try:
@@ -73,6 +93,7 @@ def unlink_shared_memory(name):
         # Don't raise error if the shared memory doesn't exist
         if e.errno != 2:  # ENOENT
             raise OSError(e.errno, f"Failed to unlink shared memory segment {name}: {e.strerror}")
+    _untrack(name)
 
 
 def cleanup_all_shared_memory():
