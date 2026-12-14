@@ -467,14 +467,19 @@ on you. Again, for most purposes, we recommend using a higher-level framework li
     until the last process using it is closed, so processes that already have a handle on the shared array
     will continue to be able to access it. (This is a feature of UNIX shared memory, not pynbody.)
 
-    If the process that created the shared memory is killed nicely, pynbody will try to clear up the
-    shared memory. However if it is killed with a ``kill -9`` or similar, it is not possible to free
-    the shared memory. This is generally not a huge problem because the memory will just get paged out to
-    disk and then finally freed on the next reboot. However, on some linux systems there is a limit
-    to the total amount of shared memory that can be allocated, and so e.g. on PBS systems you may need
-    to clear up after yourself if a job is killed by the scheduler. You can do this by hand
-    using ``rm -f /dev/shm/pynbody-*``. (Even if other users have active shared memory segments,
+    If the process that created the shared memory is terminated, or its terminal is closed, pynbody will clear
+    up the shared memory. If it crashes or is killed with a ``kill -9``, the memory is instead cleared up by
+    python's resource tracker, which is a separate process. (It then prints a warning about leaked shared memory
+    objects.) However, if the resource tracker is killed at the same time, for example because a batch system
+    kills every process in a job, the shared memory is left behind until the next reboot. On some linux systems
+    there is a limit to the total amount of shared memory that can be allocated, so you may then need to clear up
+    by hand using ``rm -f /dev/shm/pynbody-*``. (Even if other users have active shared memory segments,
     this will only delete your own.)
+
+    .. versionchanged:: 2.9.0
+
+      Previously, shared memory was left behind when the process crashed, was killed with ``kill -9``, or had its
+      terminal closed. Additionally, ``SIGTERM`` cleared up the shared memory but did not terminate the process.
 
 
 
