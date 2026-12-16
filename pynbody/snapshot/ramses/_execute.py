@@ -28,7 +28,7 @@ import numpy as np
 from ... import config_parser
 from ...util.bulk_read import filesystem
 from ...util.bulk_read.pipeline import Job, ReadStrategy, perform_tasks
-from . import _kernels as kernels
+from . import _compressed, _kernels as kernels
 
 logger = logging.getLogger('pynbody.snapshot.ramses')
 
@@ -141,7 +141,7 @@ class _Task:
     def file(self, path):
         if path != self._path:
             self._close()
-            self._file = open(path, 'rb')
+            self._file = _compressed.open_binary(path)
             self._path = path
         return self._file
 

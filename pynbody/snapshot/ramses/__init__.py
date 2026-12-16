@@ -21,6 +21,7 @@ from ... import array, config_parser, family, filt, units
 from ...analysis.cosmology import age
 from .. import SimSnap, namemapper
 from . import _execute, _hilbert, _layout, _plan
+from ._compressed import compress_output, decompress_output
 from ._selection import (
     SKIP,
     CellSelection,

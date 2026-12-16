@@ -22,7 +22,7 @@ import typing
 
 import numpy as np
 
-from . import _execute, _kernels as kernels
+from . import _compressed, _execute, _kernels as kernels
 
 # What reading the header of a file, and what is found through it, is guessed to take before any file has been read;
 # and the least it is guessed to take once one has (so that a job reads at most job_nbytes / this files)
@@ -58,7 +58,7 @@ class _Records:
 
 def read_header(path: str, attrs) -> tuple[dict, int]:
     """Read a header described as for FortranFile.read_attrs, returning it and where it ends"""
-    with open(path, 'rb') as f:
+    with _compressed.open_binary(path) as f:
         r = _Records(f)
         header = {}
         for name, count, dtype in attrs:
