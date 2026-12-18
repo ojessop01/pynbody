@@ -111,8 +111,26 @@ def read_gap(paths: list[str]) -> int:
             logger.warning("Ignoring the read gap %r, which is neither a number of bytes nor 'auto'", value)
             value = 'auto'
     if value == 'auto':
+        if paths and _is_compressed(paths[0]):
+            # (what lies between would have to be decompressed too; the compressed frames that pieces need are instead
+            # fetched with the request gap, see compressed_fetch_gap)
+            return 0
         value = filesystem.request_gap(filesystem.filesystem_type(paths[0]) if paths else None)
     return min(value, job_nbytes // 4)
+
+
+def compressed_fetch_gap(paths: list[str]) -> int:
+    """How far apart, in compressed bytes, the frames that a piece of a compressed file needs may be and still be
+    fetched in one go (see :meth:`._compressed.CompressedFile.fetch`): about what could be read in the time a request
+    takes, as for the read gap of uncompressed files"""
+    return min(filesystem.request_gap(filesystem.filesystem_type(paths[0]) if paths else None), job_nbytes // 4)
+
+
+def _is_compressed(path: str) -> bool:
+    try:
+        return _compressed.is_compressed(path)
+    except OSError:
+        return False
 
 
 def describe_nbytes(n: int) -> str:
@@ -231,11 +249,18 @@ def run_plan(plan, decode: typing.Callable):
     :func:`choose_strategy` says so); *decode* is called on a decoding thread, so must release the GIL to run in
     parallel, as the kernels do."""
 
+    fetch_gap = compressed_fetch_gap([plan.pieces[0].path] if plan.pieces else [])
+
     def make(piece):
         def read(f):
+            if isinstance(f, _compressed.CompressedFile):
+                # (only fetched here, by an input thread; decompressed by a decoding thread, in decode_piece)
+                return f.fetch(piece.reads, fetch_gap)
             return read_into(f, piece.reads.tolist(), piece.nbytes)
 
         def decode_piece(buf):
+            if isinstance(buf, _compressed.Fetched):
+                buf = buf.expand(piece.nbytes)
             failed = kernels.check_int32(buf, piece.checks)
             if failed >= 0:
                 raise ValueError(_check_failures[int(piece.checks[failed, 2])].format(path=piece.path))

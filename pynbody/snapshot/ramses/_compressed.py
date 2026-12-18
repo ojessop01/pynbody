@@ -4,18 +4,22 @@
 them for programs that cannot read them compressed. A compressed file keeps its name and is recognised by its first
 bytes, so an output may mix compressed and uncompressed files. :func:`open_binary` opens any RAMSES binary file as an
 object that reads its uncompressed bytes, with the calls the reader makes of a file, so nothing else in the reader
-needs to know.
+needs to know; for planned reads, the input threads only fetch the compressed frames that each piece needs
+(:meth:`CompressedFile.fetch`), and the decoding threads decompress them (:meth:`Fetched.expand`).
 
-Files are written in the zstd seekable format (zstd's ``contrib/seekable_format``): independent zstd frames, each of
-:data:`frame_nbytes` of uncompressed data, and a table of their sizes at the end, so a read decompresses only the
-frames covering the bytes it needs. A skippable frame at the start records the format version and whether each
-frame's bytes were *shuffled* before compression (the bytes of each 8-byte element regrouped by their position in it,
-as HDF5's shuffle filter does), which makes double-precision data compress better. Every frame carries a zstd
-checksum, so a damaged file raises OSError rather than being read.
+Files are written in the zstd seekable format (zstd's ``contrib/seekable_format``): independent zstd frames, each of at
+most about :data:`frame_nbytes` of uncompressed data, and a table of their sizes at the end, so a read decompresses
+only the frames covering the bytes it needs. A frame starts where the data of each long Fortran record starts (see
+:data:`record_frame_nbytes`), so that reading one variable of a hydro-like file decompresses little of the others. A
+skippable frame at the start records the format version and whether each frame's bytes were *shuffled* before
+compression (the bytes of each 8-byte element regrouped by their position in it, as HDF5's shuffle filter does), which
+makes double-precision data compress better. Every frame carries a zstd checksum, so a damaged file raises OSError
+rather than being read.
 """
 
 from __future__ import annotations
 
+import collections
 import concurrent.futures
 import hashlib
 import io
@@ -24,16 +28,35 @@ import os
 import re
 import shutil
 import struct
+import tempfile
+import threading
 
 import numpy as np
+
+from . import _kernels as kernels
 
 logger = logging.getLogger('pynbody.snapshot.ramses._compressed')
 
 binary_file = re.compile(r'\.out\d{5}$')
 """What the names of the binary files of a RAMSES output (those compressed) end with"""
 
-frame_nbytes = 1024 ** 2
-"""How much uncompressed data each frame of a file being compressed holds (reads decompress whole frames)"""
+frame_nbytes = 256 * 1024
+"""About the most uncompressed data a frame of a file being compressed holds (reads decompress whole frames)"""
+
+record_frame_nbytes = 4 * 1024
+"""Fortran records at least this long start a frame of their own, so that reading one variable of a hydro-like file
+decompresses little of the others; shorter records share frames"""
+
+temporary_suffix = '.pynbody-zstd-tmp'
+"""What the names of the files written beside those being compressed or decompressed end with"""
+
+frame_cache_nbytes = 64 * 1024 ** 2
+"""How much decompressed data to keep for reuse: neighbouring pieces of a file often need the same frame, and are
+decoded at about the same time, by any thread"""
+
+_frame_cache = collections.OrderedDict()  # (file identity, frame index) -> decompressed frame, least recent first
+_frame_cache_used = 0
+_frame_cache_lock = threading.Lock()
 
 _shuffle_nbytes = 8
 _header_magic = struct.pack('<I', 0x184D2A50)  # (a skippable frame, which zstd decoders skip)
@@ -96,6 +119,32 @@ def _unshuffle(data, element: int):
     return out
 
 
+def _cached_frame(key, make) -> np.ndarray:
+    """The decompressed frame *key*, from the cache, or made by make() and kept"""
+    global _frame_cache_used
+    with _frame_cache_lock:
+        frame = _frame_cache.get(key)
+        if frame is not None:
+            _frame_cache.move_to_end(key)
+            return frame
+    frame = make()
+    with _frame_cache_lock:
+        if key not in _frame_cache and len(frame) <= frame_cache_nbytes:
+            _frame_cache[key] = frame
+            _frame_cache_used += len(frame)
+            while _frame_cache_used > frame_cache_nbytes:
+                _frame_cache_used -= len(_frame_cache.popitem(last=False)[1])
+    return frame
+
+
+def _decompress_frame(dctx, data, nbytes: int, shuffle: int, name: str, i: int) -> np.ndarray:
+    try:
+        frame = dctx.decompress(data, max_output_size=nbytes)
+    except _zstandard().ZstdError as e:
+        raise OSError(f"{name} is damaged: frame {i} cannot be decompressed ({e})") from e
+    return _unshuffle(frame, shuffle) if shuffle else np.frombuffer(frame, dtype=np.uint8)
+
+
 class CompressedFile(io.RawIOBase):
     """A file written by :func:`compress_file`, read as its uncompressed bytes, decompressing only the frames that
     reads need"""
@@ -108,7 +157,8 @@ class CompressedFile(io.RawIOBase):
         compressed, uncompressed, self._shuffle = self._read_tables()
         self._compressed_start = np.concatenate(([0], np.cumsum(compressed)))
         self._start = np.concatenate(([0], np.cumsum(uncompressed)))
-        self._cached = (-1, b'')  # (the last frame decompressed, its contents)
+        st = os.fstat(f.fileno())
+        self._identity = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)  # (for the frame cache)
 
     def _read_tables(self):
         f = self._f
@@ -181,26 +231,52 @@ class CompressedFile(io.RawIOBase):
         return bytes(buf)
 
     def _frames(self, first, last):
-        """Decompress frames first..last, reading their compressed bytes at once"""
-        cached_index, cached = self._cached
-        if first == last == cached_index:
-            return [cached]
-        c0, c1 = int(self._compressed_start[first]), int(self._compressed_start[last + 1])
-        self._f.seek(c0)
-        compressed = memoryview(self._f.read(c1 - c0))
-        frames = [cached if i == cached_index else
-                  self._decompress(compressed[self._compressed_start[i] - c0:self._compressed_start[i + 1] - c0], i)
-                  for i in range(first, last + 1)]
-        self._cached = (last, frames[-1])
+        """Decompress frames first..last (or take them from the cache), reading their compressed bytes at once"""
+        compressed = None
+        frames = []
+        for i in range(first, last + 1):
+            def make(i=i):
+                nonlocal compressed
+                if compressed is None:
+                    c0, c1 = int(self._compressed_start[first]), int(self._compressed_start[last + 1])
+                    self._f.seek(c0)
+                    compressed = (c0, memoryview(self._f.read(c1 - c0)))
+                c0, data = compressed
+                return _decompress_frame(self._decompressor,
+                                         data[self._compressed_start[i] - c0:self._compressed_start[i + 1] - c0],
+                                         int(self._start[i + 1] - self._start[i]), self._shuffle, self.name, i)
+            frames.append(_cached_frame((self._identity, i), make))
         return frames
 
-    def _decompress(self, compressed, i):
-        try:
-            frame = self._decompressor.decompress(compressed,
-                                                  max_output_size=int(self._start[i + 1] - self._start[i]))
-        except _zstandard().ZstdError as e:
-            raise OSError(f"{self.name} is damaged: frame {i} cannot be decompressed ({e})") from e
-        return _unshuffle(frame, self._shuffle) if self._shuffle else frame
+    def fetch(self, reads, gap: int = 0) -> Fetched:
+        """Read, without decompressing them, the frames covering the byte ranges *reads* (rows of uncompressed offset,
+        number of bytes, where in the buffer), reading frames less than *gap* compressed bytes apart in one go"""
+        reads = np.asarray(reads, dtype=np.int64).reshape(-1, 3)
+        reads = reads[reads[:, 1] > 0]
+        if len(reads) and (reads[:, 0] + reads[:, 1]).max() > self.size():
+            raise ValueError(f"{self.name} is shorter than expected")
+        n_frames = len(self._start) - 1
+        first = np.searchsorted(self._start, reads[:, 0], side='right') - 1
+        last = np.searchsorted(self._start, reads[:, 0] + reads[:, 1], side='left') - 1
+        marks = np.zeros(n_frames + 1, dtype=np.int64)
+        np.add.at(marks, first, 1)
+        np.add.at(marks, last + 1, -1)
+        needed = np.flatnonzero(np.cumsum(marks)[:n_frames] > 0)
+        frames = {}
+        if len(needed):
+            starts, ends = self._compressed_start[needed], self._compressed_start[needed + 1]
+            new_read = np.ones(len(needed), dtype=bool)
+            new_read[1:] = starts[1:] - ends[:-1] > gap
+            groups = list(np.flatnonzero(new_read)) + [len(needed)]
+            for g0, g1 in zip(groups[:-1], groups[1:]):
+                c0, c1 = int(starts[g0]), int(ends[g1 - 1])
+                self._f.seek(c0)
+                data = memoryview(self._f.read(c1 - c0))
+                if len(data) != c1 - c0:
+                    raise ValueError(f"{self.name} is shorter than its seek table says")
+                for i, a, b in zip(needed[g0:g1].tolist(), (starts[g0:g1] - c0).tolist(), (ends[g0:g1] - c0).tolist()):
+                    frames[i] = data[a:b]
+        return Fetched(self, reads, frames)
 
     def close(self):
         if not self.closed:
@@ -208,22 +284,98 @@ class CompressedFile(io.RawIOBase):
         super().close()
 
 
-def compress_file(source, destination, level: int = 3, shuffle: bool = True) -> bytes:
-    """Compress *source* to *destination* (see the module docstring), returning a hash of the uncompressed bytes"""
+class Fetched:
+    """The compressed frames that some byte ranges of a :class:`CompressedFile` need, as fetched by
+    :meth:`CompressedFile.fetch`; :meth:`expand` decompresses them into a buffer laid out as by
+    :func:`._execute.read_into`"""
+
+    def __init__(self, file: CompressedFile, reads: np.ndarray, frames: dict):
+        self.name = file.name
+        self._identity = file._identity
+        self._start = file._start
+        self._shuffle = file._shuffle
+        self._reads = reads
+        self._frames = frames
+
+    @property
+    def nbytes(self) -> int:
+        return sum(len(v) for v in self._frames.values())
+
+    def expand(self, nbytes: int) -> np.ndarray:
+        dctx = _zstandard().ZstdDecompressor()
+        frames = {i: _cached_frame((self._identity, i), lambda i=i, data=data: _decompress_frame(
+            dctx, data, int(self._start[i + 1] - self._start[i]), self._shuffle, self.name, i))
+                  for i, data in self._frames.items()}
+        buf = np.empty(nbytes, dtype=np.uint8)
+        start = self._start
+        for offset, n, at in self._reads.tolist():
+            i = int(np.searchsorted(start, offset, side='right')) - 1
+            while n > 0:
+                a = offset - int(start[i])
+                take = min(n, len(frames[i]) - a)
+                buf[at:at + take] = frames[i][a:a + take]
+                offset, at, n, i = offset + take, at + take, n - take, i + 1
+        return buf
+
+
+def _frame_starts(f, size: int) -> list[int]:
+    """Where the frames of a file of *size* bytes should start: where the data of each Fortran record of at least
+    :data:`record_frame_nbytes` starts, or of a shorter one once the current frame holds :data:`frame_nbytes`, and every
+    :data:`frame_nbytes` within long records. A file that is not a sequence of Fortran records is cut every
+    :data:`frame_nbytes`."""
+    window = 64 * 1024 ** 2
+    starts = [0]
+    pos = 0
+    try:
+        while pos < size:
+            f.seek(pos)
+            buf = np.frombuffer(f.read(min(window, size - pos)), dtype=np.uint8)
+            table = kernels.records(buf, 0, len(buf) // 8 + 1)
+            if len(table) == 0:  # (a record longer than the window)
+                n = int(buf[:4].view(np.int32)[0]) if len(buf) >= 4 else -1
+                f.seek(pos + 4 + max(n, 0))
+                if n < 0 or pos + 8 + n > size or f.read(4) != buf[:4].tobytes():
+                    raise ValueError("Not a sequence of Fortran records")
+                table = np.array([[4, n]], dtype=np.int64)
+            for data, n in (table + [pos, 0]).tolist():
+                if n >= record_frame_nbytes or data - starts[-1] >= frame_nbytes:
+                    if data > starts[-1]:
+                        starts.append(data)
+                starts.extend(range(data + frame_nbytes, data + n, frame_nbytes))
+            pos += int(table[-1, 0] + table[-1, 1]) + 4
+    except ValueError:
+        return list(range(0, max(size, 1), frame_nbytes))
+    return starts
+
+
+def compress_file(source, destination, level: int = 3, shuffle: bool = True) -> bytes | None:
+    """Compress *source* to *destination* (see the module docstring), returning a hash of the uncompressed bytes; or
+    None, writing nothing, if *source* is already compressed"""
     cctx = _zstandard().ZstdCompressor(level=level, write_checksum=True, write_content_size=True)
     element = _shuffle_nbytes if shuffle else 0
     digest = hashlib.blake2b(digest_size=16)
     header = _header.pack(_header_id, _header_version, element, 0, frame_nbytes)
     sizes = [(8 + len(header), 0)]
-    with open(source, 'rb') as src, open(destination, 'wb') as dst:
-        dst.write(_header_magic + struct.pack('<I', len(header)) + header)
-        while chunk := src.read(frame_nbytes):
-            digest.update(chunk)
-            frame = cctx.compress(memoryview(_shuffle(chunk, element)) if element else chunk)
-            dst.write(frame)
-            sizes.append((len(frame), len(chunk)))
-        table = b''.join(struct.pack('<II', *s) for s in sizes) + _footer.pack(len(sizes), 0, _seekable_magic)
-        dst.write(struct.pack('<II', _seek_table_magic, len(table)) + table)
+    with open(source, 'rb') as src:
+        # (checked on the file being compressed, so that one replaced by another process meanwhile is not compressed
+        # twice)
+        if src.read(4) == _header_magic:
+            return None
+        size = os.fstat(src.fileno()).st_size
+        bounds = _frame_starts(src, size) + [size]
+        with open(destination, 'wb') as dst:
+            dst.write(_header_magic + struct.pack('<I', len(header)) + header)
+            src.seek(0)
+            for a, b in zip(bounds[:-1], bounds[1:]):
+                if b <= a:
+                    continue
+                chunk = src.read(b - a)
+                digest.update(chunk)
+                frame = cctx.compress(memoryview(_shuffle(chunk, element)) if element else chunk)
+                dst.write(frame)
+                sizes.append((len(frame), len(chunk)))
+            table = b''.join(struct.pack('<II', *s) for s in sizes) + _footer.pack(len(sizes), 0, _seekable_magic)
+            dst.write(struct.pack('<II', _seek_table_magic, len(table)) + table)
     return digest.digest()
 
 
@@ -237,17 +389,27 @@ def _uncompressed_hash(path) -> bytes:
 
 def _replace_each(path, exclude, threads, write):
     """Run write(file, temporary) for each binary file of the output *path* (except those whose names start with
-    *exclude*) on *threads* threads, then rename each temporary over its file; returns (bytes before, after)"""
+    *exclude*) on *threads* threads, then rename each temporary over its file, keeping the file's permissions and
+    group; returns the number of files and their bytes before and after"""
     path = os.fspath(path)
     names = [n for n in sorted(os.listdir(path)) if binary_file.search(n) and not n.startswith(tuple(exclude))]
 
     def one(name):
         file = os.path.join(path, name)
-        before, temporary = os.path.getsize(file), file + '.pynbody-zstd-tmp'
+        before = os.path.getsize(file)
+        # (a name of its own, so that processes working on the same output at once do not write to the same file)
+        fd, temporary = tempfile.mkstemp(prefix=name + '.', suffix=temporary_suffix, dir=path)
+        os.close(fd)
         try:
             if not write(file, temporary):
                 return before, before
             shutil.copystat(file, temporary)
+            gid = os.stat(file).st_gid
+            if os.stat(temporary).st_gid != gid:
+                try:
+                    os.chown(temporary, -1, gid)
+                except PermissionError:
+                    logger.warning("Could not give %s the group of the original file", file)
             os.replace(temporary, file)
         finally:
             if os.path.exists(temporary):
@@ -265,9 +427,11 @@ def compress_output(path, *, level: int = 3, shuffle: bool = True, exclude=(), t
     pynbody.
 
     Each file is written beside the original, checked to decompress to exactly the original bytes, and only then
-    renamed over it, so an interruption leaves every file either original or complete. Files already compressed are
-    left as they are. Programs other than pynbody cannot read compressed files; :func:`decompress_output` restores
-    them.
+    renamed over it, keeping its permissions and group. An interruption therefore leaves every file either original
+    or complete, and the output can be compressed again to finish; a process killed outright may also leave a file
+    ending ``.pynbody-zstd-tmp``, which can be deleted. Files already compressed are left as they are, including by
+    several processes compressing the same output at once. Programs other than pynbody cannot read compressed files;
+    :func:`decompress_output` restores them.
 
     Parameters
     ----------
@@ -291,9 +455,10 @@ def compress_output(path, *, level: int = 3, shuffle: bool = True, exclude=(), t
     """
 
     def write(file, temporary):
-        if is_compressed(file):
+        digest = compress_file(file, temporary, level, shuffle)
+        if digest is None:
             return False
-        if compress_file(file, temporary, level, shuffle) != _uncompressed_hash(temporary):
+        if _uncompressed_hash(temporary) != digest:
             raise OSError(f"Compressing {file} failed: the result does not decompress to the original")
         return True
 
@@ -301,14 +466,16 @@ def compress_output(path, *, level: int = 3, shuffle: bool = True, exclude=(), t
 
 
 def decompress_output(path, *, threads: int | None = None) -> dict:
-    """Restore, in place, the original files of an output compressed by :func:`compress_output`"""
+    """Restore, in place, the original files of an output compressed by :func:`compress_output` (keeping their
+    permissions and group)"""
 
     def write(file, temporary):
-        if not is_compressed(file):
-            return False
-        with open_binary(file) as f, open(temporary, 'wb') as dst:
-            while chunk := f.read(4 * frame_nbytes):
-                dst.write(chunk)
+        with open_binary(file) as f:
+            if not isinstance(f, CompressedFile):
+                return False
+            with open(temporary, 'wb') as dst:
+                while chunk := f.read(4 * frame_nbytes):
+                    dst.write(chunk)
         return True
 
     return _replace_each(path, (), threads, write)
