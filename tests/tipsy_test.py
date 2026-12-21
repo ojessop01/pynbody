@@ -423,6 +423,29 @@ def test_read_starlog_no_log(snap):
     with pytest.raises(KeyError):
         h2form = snap.s['h2form']
 
+@pytest.mark.filterwarnings("ignore:No log file found:UserWarning")
+@pytest.mark.parametrize("with_log", [False, True])
+def test_starlog_64bit_iord(tmp_path, with_log):
+    names = ("iord", "iorderGas", "tform", "x", "y", "z", "vx", "vy", "vz", "massform", "rhoform", "tempform")
+    data = np.zeros(5, dtype={'names': names, 'formats': ('i8', 'i8') + ('f8',) * 10})
+    data['iord'] = 5 * 10**9 + np.arange(5)
+    data['iorderGas'] = 4 * 10**9 + np.arange(5)
+
+    with open(tmp_path / "test.starlog", "wb") as f:
+        np.array(data.itemsize, dtype='>i4').tofile(f)
+        data.byteswap().tofile(f)
+
+    if with_log:
+        log_names = ("iOrdStar i8", "iOrdGas i8", "timeForm f8", "rForm[0] f8", "rForm[1] f8", "rForm[2] f8",
+                     "vForm[0] f8", "vForm[1] f8", "vForm[2] f8", "massForm f8", "rhoForm f8", "TForm f8")
+        (tmp_path / "test.log").write_text("# starlog data:\n" + "".join(f"# {n}\n" for n in log_names)
+                                           + "# end starlog data\n")
+
+    starlog = pynbody.snapshot.tipsy.StarLog(str(tmp_path / "test.starlog"))
+    npt.assert_array_equal(starlog['iord'], data['iord'])
+    npt.assert_array_equal(starlog['iorderGas'], data['iorderGas'])
+
+
 def test_read_starlog_with_log(snap):
     # the last key is incorrectly labeled in order to ensure
     # that the log file is being read
