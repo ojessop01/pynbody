@@ -227,7 +227,12 @@ def test_swift_dtypes(load_kwargs):
 
 @pytest.mark.parametrize('test_region',
                          [pynbody.filt.Sphere(50., (50., 50., 50.)),
-                         pynbody.filt.Cuboid(-20.0)]) # note the cuboid test region wraps around the box
+                         pynbody.filt.Cuboid(-20.0), # note the cuboid test region wraps around the box
+                         pynbody.filt.Sphere('50 Mpc a', (50., 50., 50.)),
+                         pynbody.filt.Sphere('15 Mpc', (50., 50., 50.)),
+                         pynbody.filt.Cuboid('20 Mpc a h^-1', x2='60 Mpc a h^-1', y2='50 Mpc a h^-1', z2='40 Mpc a h^-1'),
+                         pynbody.filt.Sphere('50 Mpc a', (50., 50., 50.)) & pynbody.filt.Cuboid('20 Mpc a', x2='50 Mpc a',
+                                                                                                y2='50 Mpc a', z2='50 Mpc a')])
 def test_swift_take_geometric_region(test_region, load_kwargs):
     f = pynbody.load("testdata/SWIFT/snap_0150.hdf5",
                      take_region = test_region, **load_kwargs)
