@@ -245,6 +245,31 @@ def test_time_roundtrip_noncosmological(tmp_path):
     npt.assert_allclose(f3.properties['time'].in_units('Gyr'), original_time_gyr)
 
 
+@pytest.mark.parametrize("double_pos, double_vel", [(0, 0), (1, 0), (0, 1), (1, 1)])
+def test_double_precision_flags(tmp_path, double_pos, double_vel):
+    """The param file determines the precision, both when reading a file and when writing it back"""
+    (tmp_path / "sim.param").write_text("dKpcUnit = 1\ndMsolUnit = 1\n"
+                                        f"bDoublePos = {double_pos}\nbDoubleVel = {double_vel}\n")
+    filename = str(tmp_path / "test.tipsy")
+
+    f = pynbody.new(gas=4, dm=5, star=6)
+    f['pos'] = np.random.uniform(size=(15, 3))
+    f['vel'] = np.random.uniform(size=(15, 3))
+    f['mass'] = np.ones(15)
+    f.properties['time'] = 1.0
+    f.write(fmt=pynbody.snapshot.tipsy.TipsySnap, filename=filename, double_pos=bool(double_pos),
+            double_vel=bool(double_vel), cosmological=False)
+
+    f2 = pynbody.load(filename)
+    npt.assert_allclose(f2['pos'], f['pos'], rtol=1e-15 if double_pos else 1e-6)
+    npt.assert_allclose(f2['vel'], f['vel'], rtol=1e-15 if double_vel else 1e-6)
+
+    f2.write(cosmological=False)
+    f3 = pynbody.load(filename)
+    npt.assert_array_equal(f3['pos'], f2['pos'])
+    npt.assert_array_equal(f3['vel'], f2['vel'])
+
+
 def test_array_write(snap):
     f = snap
     f['array_write_test'] = np.random.rand(len(f))
