@@ -478,6 +478,7 @@ def make_contour_plot(arr, xs, ys, x_range=None, y_range=None, nlevels=20,
         levels = np.linspace(vmin, vmax, nlevels)
         cont_color = colors.Normalize(vmin = vmin, vmax = vmax)
 
+    arr = arr.copy() # don't modify the caller's array
     arr[arr < vmin] = vmin
     arr[arr > vmax] = vmax
 
