@@ -815,9 +815,12 @@ class SimSnap(ContainerWithPhysicalUnitsOption, iter_subclasses.IterableSubclass
 
         self._file_units_system = new_units
 
-        # set new units for all known arrays
-        for arr_name in list(self.keys()):
-            arr = self[arr_name]
+        # set new units for all known arrays, including those that only exist for some families
+        arrays = [(arr_name, self[arr_name]) for arr_name in self.keys()]
+        for arr_name, fam_arrays in self._family_arrays.items():
+            arrays += [(arr_name, self[fam][arr_name]) for fam in fam_arrays]
+
+        for arr_name, arr in arrays:
             # if the array has units, then use the current units, else
             # check if a default dimension for this array exists in
             # the configuration
