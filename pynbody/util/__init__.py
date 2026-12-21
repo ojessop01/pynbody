@@ -68,7 +68,7 @@ def set_array_if_not_same(a_store, a_in, index=None):
 
     Optionally an index or slice can be specified to specify a sub-region of a_store to copy into.
 
-    If a_store has units, they are copied from a_in if they are present.
+    If both arrays have units, a_in is converted to the units of a_store. If only a_in has units, a_store adopts them.
 
     Parameters
     ----------
@@ -85,8 +85,8 @@ def set_array_if_not_same(a_store, a_in, index=None):
     if index is None:
         index = slice(None)
     if not arrays_are_same(a_store[index], a_in):
-        a_store[index] = a_in
-        if not hasattr(a_in.units, "_no_unit"):
+        a_store[index] = a_in # performs any unit conversion
+        if hasattr(a_store.units, "_no_unit"):
             a_store.units = a_in.units
 
 
