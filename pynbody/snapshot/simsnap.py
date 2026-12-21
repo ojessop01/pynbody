@@ -1713,7 +1713,11 @@ class SimSnap(ContainerWithPhysicalUnitsOption, iter_subclasses.IterableSubclass
             for d_ar in self._dependency_tracker.get_dependents(name):
                 if d_ar in self:
                     if self.is_derived_array(d_ar):
-                        del self[d_ar]
+                        if d_ar in self.ancestor:
+                            # snapshot-level arrays can't be deleted via a family sub-view
+                            del self.ancestor[d_ar]
+                        else:
+                            del self[d_ar]
                         self._dirty(d_ar)
                 elif self.has_family_key(d_ar):
                     was_derived = False
