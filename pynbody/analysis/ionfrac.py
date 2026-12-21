@@ -467,13 +467,10 @@ class V1DuffyIonFractionTable(V1IonFractionTable):
                                         'rho', 'temp', 'z')
 
         if self._selfshield:
-            # NB this is currently untested and only retained for (probable) backward compatibility
-            # However, it looks like it sets HI fraction to zero in high density, low T regions; is that right?
-
-            ## Selfshield criteria from Duffy et al 2012a for EoS gas
-            hi[simulation.gas['OnEquationOfState'] == 1.] = 0.
+            ## Selfshield criteria from Duffy et al 2012a for EoS gas; shielded gas is fully neutral
+            hi[simulation.gas['OnEquationOfState'] == 1.] = 1.
             hi[(simulation.gas['p'].in_units('K k cm**-3') > 150.)
-               & (simulation.gas['temp'].in_units('K') < 10.**(4.5))] = 0.
+               & (simulation.gas['temp'].in_units('K') < 10.**(4.5))] = 1.
 
         return hi
 
