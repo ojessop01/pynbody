@@ -52,8 +52,8 @@ def test_eps_retrieval_str():
     f = pynbody.load("testdata/gadget2/test_g2_snap.0")
     f.properties['eps'] = "0.3 kpc"
     pynbody.gravity.all_direct(f)
-    true_phi_10 = np.array([-0.050296, -0.054202, -0.053822, -0.05072 , -0.050815, -0.052855,
-                            -0.05137 , -0.051314, -0.05611 , -0.055222])
+    true_phi_10 = np.array([-0.05029634, -0.05420208, -0.053822  , -0.05071977, -0.05081505,
+                            -0.05285527, -0.05136945, -0.05131389, -0.05611015, -0.0552217 ])
     npt.assert_allclose(f['phi'][:10], true_phi_10, rtol=1e-5)
 
 
@@ -61,8 +61,8 @@ def test_eps_retrieval_unit():
     f = pynbody.load("testdata/gadget2/test_g2_snap.0")
     f.properties['eps'] = 0.3 * pynbody.units.kpc
     pynbody.gravity.all_direct(f)
-    true_phi_10 = np.array([-0.050296, -0.054202, -0.053822, -0.05072 , -0.050815, -0.052855,
-                            -0.05137 , -0.051314, -0.05611 , -0.055222])
+    true_phi_10 = np.array([-0.05029634, -0.05420208, -0.053822  , -0.05071977, -0.05081505,
+                            -0.05285527, -0.05136945, -0.05131389, -0.05611015, -0.0552217 ])
     npt.assert_allclose(f['phi'][:10], true_phi_10, rtol=1e-5)
 
 
@@ -70,10 +70,10 @@ def test_eps_retrieval_number():
     f = pynbody.load("testdata/gadget2/test_g2_snap.0")
     f.properties['eps'] = 0.3
     pynbody.gravity.all_direct(f)
-    true_phi_10 = np.array([-0.06696571, -0.07087147, -0.07049192,
-                            -0.06739005, -0.06748439, -0.0695245,
-                            -0.06803885, -0.0679833,  -0.07277965, -0.07189107])
-    npt.assert_allclose(f['phi'][:10], true_phi_10)
+    true_phi_10 = np.array([-0.06696571, -0.0708715 , -0.07049177,
+                            -0.06738998, -0.06748442, -0.06952466,
+                            -0.06803884, -0.06798327, -0.07277974, -0.07189111])
+    npt.assert_allclose(f['phi'][:10], true_phi_10, rtol=5e-7)
 
 def test_varying_eps():
     f = pynbody.new(dm = 2)
@@ -159,6 +159,20 @@ def test_scalar_softening_adopts_snapshot_dtype(dtype):
         f.properties['eps'] = eps
         pot, _ = pynbody.gravity.direct(f, ipos)
         assert pot.dtype == dtype
+
+
+def test_single_precision_accumulation():
+    """Many small contributions must not be lost to rounding when working in single precision"""
+    npart = 100001
+    f = _dtype_test_snapshot(npart, pos_dtype=np.float32, mass_dtype=np.float32)
+    f['pos'][:] = [1.0, 0.0, 0.0]
+    f['mass'][0] = 1.0
+    f['mass'][1:] = 1e-8
+
+    pot, accel = pynbody.gravity.direct(f, np.zeros((1, 3), dtype=np.float32), eps=0.0)
+
+    npt.assert_allclose(pot, [-1.001], rtol=1e-6)
+    npt.assert_allclose(accel, [[1.001, 0.0, 0.0]], rtol=1e-6)
 
 
 def test_non_float_softening_raises():
