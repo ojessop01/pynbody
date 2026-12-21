@@ -143,7 +143,7 @@ def grid_gen(indices_or_slice,  nx,  ny,  nz, pos=None):
 @cython.cdivision(True)
 def sum(np.ndarray[fused_float, ndim=1] ar):
     """OpenMP summation algorithm equivalent to numpy.sum(ar)"""
-    cdef fused_float v
+    cdef double v
     cdef Py_ssize_t i
     cdef Py_ssize_t N=len(ar)
     cdef int num_threads = compute_threads()
@@ -159,7 +159,7 @@ def sum_if_gt(np.ndarray[fused_float, ndim=1] ar,
                    np.ndarray[fused_float_2, ndim=1] cmp_ar,
                    double cmp_ar_val):
     """OpenMP summation algorithm equivalent to numpy.sum(ar*(cmp_ar>cmp_ar_val))"""
-    cdef fused_float v
+    cdef double v
     cdef Py_ssize_t i
     cdef Py_ssize_t N=len(ar)
     assert len(cmp_ar)==len(ar)
@@ -177,7 +177,7 @@ def sum_if_lt(np.ndarray[fused_float, ndim=1] ar,
                    np.ndarray[fused_float_2, ndim=1] cmp_ar,
                    double cmp_ar_val):
     """OpenMP summation algorithm equivalent to numpy.sum(ar*(cmp_ar<cmp_ar_val))"""
-    cdef fused_float v
+    cdef double v
     cdef Py_ssize_t i
     cdef Py_ssize_t N=len(ar)
     cdef int num_threads = compute_threads()

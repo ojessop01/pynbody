@@ -189,6 +189,17 @@ def test_openmp_summations():
     npt.assert_allclose(pynbody.util.sum(a),np.sum(a))
 
 
+def test_openmp_summation_precision():
+    """Small contributions must not be lost when summing single precision arrays"""
+    a = np.full(100001, 1e-8, dtype=np.float32)
+    a[0] = 1.0
+
+    with pynbody.thread_limit(1):
+        npt.assert_allclose(pynbody.util.sum(a), 1.001, rtol=1e-6)
+        npt.assert_allclose(pynbody.util.sum_if_gt(a, a, 0.0), 1.001, rtol=1e-6)
+        npt.assert_allclose(pynbody.util.sum_if_lt(a, a, 2.0), 1.001, rtol=1e-6)
+
+
 def test_invert():
     # regression test for failure to invert some matrices
 
