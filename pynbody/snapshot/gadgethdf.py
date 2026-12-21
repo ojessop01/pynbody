@@ -1604,7 +1604,8 @@ def p(sim) :
 
     if 'OnEquationOfState' in sim.g.loadable_keys():
         oneos = sim.g['OnEquationOfState'] == 1.
-        p[oneos] = critpres * (sim.g['rho'][oneos].in_units('m_p cm**-3')/critdens)**gammaeff
+        p_eos = critpres * (sim.g['rho'][oneos].in_units('m_p cm**-3')/critdens)**gammaeff
+        p[oneos] = p_eos.in_units(p.units, **sim.conversion_context())
 
     return p
 
