@@ -1256,7 +1256,7 @@ class StarLog(SimSnap):
                                                'formats': structure_formats})
                     if file_structure.itemsize != iSize:
                         raise ValueError('Starlog metadata size does not match with starlog file size')
-                    if file_structure['iord'] == 'f8':
+                    if file_structure['iord'] == 'i8':
                         bigIOrds = True
                     if 'h2form' in file_structure.names:
                         molecH = True
@@ -1377,7 +1377,6 @@ class StarLog(SimSnap):
             self._create_arrays(["iord"], dtype='int64')
         else:
             self._create_arrays(["iord"], dtype='int32')
-        self._create_arrays(["iord"], dtype='int32')
         self._create_arrays(
             ["iorderGas", "massform", "rhoform", "tempform", "metals", "tform"])
         if molecH:
