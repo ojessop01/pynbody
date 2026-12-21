@@ -1689,7 +1689,8 @@ class SimSnap(ContainerWithPhysicalUnitsOption, iter_subclasses.IterableSubclass
                     write_array = self[fam]._get_array(
                         name, always_writable=True)
 
-                self.ancestor._autoconvert_array_unit(result)
+                if units.has_units(result):
+                    self.ancestor._autoconvert_array_unit(result)
 
                 write_array[:] = result
                 if units.has_units(result):
