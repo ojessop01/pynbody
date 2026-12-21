@@ -301,8 +301,12 @@ class IndexedSubSnap(IndexingViewMixin, ExposedBaseSnapshotMixin, SubSnapBase):
     def _get_family_array(self, name, fam, index=None, always_writable=False):
         sl = self._family_indices.get(fam,slice(0,0))
         sl = pynbody.util.indexing_tricks.concatenate_indexing(sl, index)
-
-        return self._subsnap_base._get_family_array(name, fam, sl, always_writable)
+        if self.immediate_mode:
+            return self._get_from_immediate_cache((name, fam),
+                                                  lambda: self._subsnap_base._get_family_array(
+                                                      name, fam, None, always_writable)[sl])
+        else:
+            return self._subsnap_base._get_family_array(name, fam, sl, always_writable)
 
     def _set_family_array(self, name, family, value, index=None):
         self._subsnap_base._set_family_array(name, family, value,

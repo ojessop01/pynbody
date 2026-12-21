@@ -1387,11 +1387,7 @@ class SimSnap(ContainerWithPhysicalUnitsOption, iter_subclasses.IterableSubclass
             if type(index) is slice:
                 x = x[index]
             else:
-                if self.immediate_mode:
-                    x = self._get_from_immediate_cache(name,
-                                                       lambda: x[index])
-                else:
-                    x = array.IndexedSimArray(x, index)
+                x = array.IndexedSimArray(x, index)
         return x
 
     def _set_array(self, name, value, index=None):
