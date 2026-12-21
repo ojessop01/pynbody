@@ -834,6 +834,11 @@ class GadgetHDFSnap(SimSnap):
     def write_array(self, array_name, fam=None, overwrite=False):
         translated_name = self._translate_array_name(array_name)[0]
 
+        if not overwrite and any(self._family_has_loadable_array(f, array_name)
+                                 for f in (self.families() if fam is None else [fam])):
+            raise OSError(
+                "This operation would overwrite existing data on disk. Call again setting overwrite=True if you want to enable this behaviour.")
+
         self._hdf_files.reopen_in_mode('r+')
 
         try:

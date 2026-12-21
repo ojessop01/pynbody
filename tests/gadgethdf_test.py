@@ -92,6 +92,22 @@ def test_write():
         v2 = snap2[ar_name]
     npt.assert_allclose(v, v2)
 
+def test_write_existing_array(tmp_path):
+    """Overwriting an array on disk should require overwrite=True"""
+    filename = tmp_path / 'snapshot.hdf5'
+    shutil.copy('testdata/gadget3/snap_028_z000p000.0.hdf5', filename)
+
+    snap = pynbody.load(filename)
+    snap['pos'] *= 2
+
+    with pytest.raises(OSError, match="overwrite=True"):
+        snap['pos'].write()
+    with pytest.raises(OSError, match="overwrite=True"):
+        snap.gas['pos'].write()
+
+    snap['pos'].write(overwrite=True)
+    npt.assert_array_equal(pynbody.load(filename)['pos'], snap['pos'])
+
 def test_hi_derivation(subfind):
     HI_answer = [  6.96499870e-06,   6.68348046e-06,   1.13855074e-05,
          1.10936027e-05,   1.40641633e-05,   1.67324738e-05,
