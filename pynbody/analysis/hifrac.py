@@ -17,6 +17,8 @@ def calculate(sim, ion='hi', selfshield=False) :
 
     from . import ionfrac
     if selfshield:
+        # deriving the pressure may require other ions, which are not available from the HI table
+        sim.gas['p']
         table = ionfrac.use_custom_ion_table('v1_duffy_shielded')
     else:
         table = ionfrac.use_custom_ion_table('v1_duffy')
