@@ -472,6 +472,16 @@ def test_with_group_cat(halos_length_ordered, subfind_groups, children_of_group_
     properties = combined_catalogue.get_properties_all_halos()
     assert (properties['children'][0] == children_of_group_0).all()
 
+def test_with_group_cat_hostless_subhalos(halos, subfind_groups):
+    """Subhalos which are not in any group should not become children of the last group"""
+    host_groups = halos._file["Subhalos"]["HostHaloId"]
+    assert (host_groups == -1).any()
+
+    combined_catalogue = halos.with_groups_from(subfind_groups)
+    for group_number in 0, len(subfind_groups) - 1:
+        npt.assert_array_equal(combined_catalogue[group_number].properties['children'],
+                               np.where(host_groups == group_number)[0])
+
 @pytest.fixture
 def hbtplus_catalogue_with_parent_track_ids():
     """Newer HBT+ catalogues have ParentTrackId property, which is important for efficiency.
