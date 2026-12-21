@@ -81,6 +81,19 @@ def test_nonmonotonic_incomplete_bridge():
     assert (b(f1[:5])['iord']==np.array([0,1,2,4])).all()
 
 
+def test_nonmonotonic_incomplete_bridge_unsorted_source():
+    # As above, but the iords of the particles being bridged are not in ascending order
+    f1 = pynbody.new(dm=10)
+    f2 = pynbody.new(dm=8)
+    f1['iord'] = np.array([9, 3, 0, 7, 1, 8, 2, 6, 5, 4])
+    f2['iord'] = np.array([0, 2, 4, 6, 8, 1, 5, 9])
+    b = pynbody.bridge.OrderBridge(f1, f2, monotonic=False)
+
+    assert (b(f1)['iord'] == np.array([9, 0, 1, 8, 2, 6, 5, 4])).all()
+    assert (b(f1[:5])['iord'] == np.array([9, 0, 1])).all()
+    assert (b(f2)['iord'] == f2['iord']).all()
+
+
 def test_monotonic_incomplete_bridge():
     # Test the monotonic bridge where not all the particles are shared
     f1 = pynbody.new(dm=10)
