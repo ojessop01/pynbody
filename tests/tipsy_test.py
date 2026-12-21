@@ -382,6 +382,41 @@ def test_snapshot_update(test_output):
     f3 = pynbody.load(test_output)
     assert (f3.dm['metals'] == 789.1).all()
 
+@pytest.mark.parametrize("byteswap", [True, False])
+@pytest.mark.parametrize("double_pos, double_vel", [(False, False), (True, False), (True, True)])
+def test_snapshot_update_precision(tmp_path, double_pos, double_vel, byteswap):
+    (tmp_path / "sim.param").write_text("dKpcUnit = 1\ndMsolUnit = 1\n" + "bDoublePos = 1\n" * double_pos
+                                        + "bDoubleVel = 1\n" * double_vel)
+    filename = str(tmp_path / "test.tipsy")
+
+    f = pynbody.new(gas=4, dm=5, star=6)
+    f['pos'] = np.random.uniform(size=(15, 3))
+    f['vel'] = np.random.uniform(size=(15, 3))
+    f['mass'] = np.ones(15)
+    f.properties['time'] = 1.0
+    f._byteswap = byteswap
+    f.write(fmt=pynbody.snapshot.tipsy.TipsySnap, filename=filename, double_pos=double_pos, double_vel=double_vel,
+            cosmological=False)
+    size = os.path.getsize(filename)
+
+    f2 = pynbody.load(filename)
+    f2['mass'][:] = 2.0
+    f2['mass'].write(overwrite=True)
+
+    assert os.path.getsize(filename) == size
+    f3 = pynbody.load(filename)
+    npt.assert_array_equal(f3['mass'], np.full(15, 2.0))
+    npt.assert_allclose(f3['pos'], f['pos'], rtol=1e-15 if double_pos else 1e-6)
+    npt.assert_allclose(f3['vel'], f['vel'], rtol=1e-15 if double_vel else 1e-6)
+
+    # also check that the double precision arrays can themselves be updated
+    f3['pos'][:] = 1.0/3
+    f3['pos'].write(overwrite=True)
+    f4 = pynbody.load(filename)
+    npt.assert_allclose(f4['pos'], 1.0/3, rtol=1e-15 if double_pos else 1e-6)
+    npt.assert_array_equal(f4['mass'], np.full(15, 2.0))
+
+
 def test_unit_persistence():
     f1 = pynbody.load("testdata/gasoline_ahf/g15784.lr.01024")
     f1['pos']
