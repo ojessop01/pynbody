@@ -130,6 +130,29 @@ def test_unit_inheritance():
     f['vel'].units = 'km s^-1'
 
 
+def test_set_array_in_different_units():
+    f_units = pynbody.new(dm=2, gas=2)
+    f_units['pos'] = pynbody.array.SimArray(np.ones((4, 3)), 'kpc')
+    f_units['mass'] = pynbody.array.SimArray(np.ones(4), 'Msol')
+    f_units.gas['foo'] = pynbody.array.SimArray(np.ones(2), 'Msol')
+
+    # whole array
+    f_units['mass'] = pynbody.array.SimArray(np.ones(4), '1e10 Msol')
+    np.testing.assert_allclose(f_units['mass'].in_units('Msol'), 1e10)
+
+    # part of an array: the remainder must be unaffected
+    f_units[:1]['mass'] = pynbody.array.SimArray([1.0], '1e12 Msol')
+    np.testing.assert_allclose(f_units['mass'].in_units('Msol'), [1e12, 1e10, 1e10, 1e10])
+
+    # 1D slice of a 3D array: the other components must be unaffected
+    f_units['x'] = pynbody.array.SimArray(np.ones(4), 'Mpc')
+    np.testing.assert_allclose(f_units['pos'].in_units('kpc'), [[1000., 1., 1.]]*4)
+
+    # family array
+    f_units.gas['foo'] = pynbody.array.SimArray(np.ones(2), '1e10 Msol')
+    np.testing.assert_allclose(f_units.gas['foo'].in_units('Msol'), 1e10)
+
+
 def test_equality():
     assert f == f
     assert f[[1, 5, 8]] != f
