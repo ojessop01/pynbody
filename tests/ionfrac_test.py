@@ -227,3 +227,15 @@ def test_default():
     assert isinstance(pynbody.analysis.ionfrac.get_current_ion_table(), pynbody.analysis.ionfrac.IonFractionTable)
     with pynbody.analysis.ionfrac.use_custom_ion_table('v1'):
         assert not isinstance(pynbody.analysis.ionfrac.get_current_ion_table(), pynbody.analysis.ionfrac.IonFractionTable)
+
+@pytest.mark.parametrize("z, z_nearest", [(-1e-3, 0.0), (15.0, 14.999), (20.0, 14.999)])
+def test_redshift_outside_table(z, z_nearest):
+    """As for temperature and density, redshifts outside the table should be clamped to its range"""
+    f = pynbody.new(gas=2)
+    f['rho'] = pynbody.array.SimArray([1e-4, 1e-2], 'm_p cm^-3')
+    f['temp'] = pynbody.array.SimArray([1e4, 1e5], 'K')
+
+    f.properties['z'] = z_nearest
+    expected = pynbody.analysis.ionfrac.calculate(f, 'hi')
+    f.properties['z'] = z
+    npt.assert_allclose(pynbody.analysis.ionfrac.calculate(f, 'hi'), expected, rtol=1e-2)

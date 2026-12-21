@@ -270,7 +270,8 @@ class IonFractionTable(IonFractionTableBase):
         """
         den_values = np.log10(simulation.gas['rho'].in_units('m_p cm^-3')).view(np.ndarray)
         temp_values = np.log10(simulation.gas['temp'].in_units('K')).view(np.ndarray)
-        redshift_values = np.repeat(simulation.properties['z'], len(simulation.gas))
+        redshift_values = np.repeat(float(simulation.properties['z']), len(simulation.gas))
+        self._clamp_values(redshift_values, np.min(self._redshift_values), np.max(self._redshift_values))
         self._clamp_values(temp_values, np.min(self._log_temp_values), np.max(self._log_temp_values))
         self._clamp_values(den_values, np.min(self._log_den_values), np.max(self._log_den_values))
         return 10 ** self._interpolators[ion.upper()]((redshift_values, temp_values, den_values))
