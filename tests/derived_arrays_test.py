@@ -132,6 +132,42 @@ def test_derived_family_array_update():
 
 
 
+def test_derived_3d_array_slices_update():
+    f = pynbody.new(dm=2, gas=2)
+    f['pos'] = [[1., 0., 0.]] * 4
+    f['vel'] = [[0., 1., 0.]] * 4
+
+    for sim in f, f.dm:
+        sim['j']
+        assert (sim['j_z'] == 1.).all()
+
+        f['pos'] *= 2
+
+        # j has been invalidated, so its slices must be too
+        assert 'j_z' not in sim.keys()
+        assert (sim['j'] == [0., 0., 2.]).all()
+        assert (sim['j_z'] == 2.).all()
+
+        f['pos'] /= 2
+
+
+def test_delete_3d_array_slices():
+    f = pynbody.new(dm=2, gas=2, star=2)
+    f['vec'] = np.ones((6, 3))
+    f.dm['fam_vec'] = np.ones((2, 3))
+    f.gas['fam_vec'] = np.ones((2, 3))
+
+    del f['vec']
+    assert 'vec_x' not in f.keys()
+
+    del f.dm['fam_vec']
+    assert 'fam_vec_x' not in f.dm.keys()
+    assert 'fam_vec_x' in f.gas.keys()
+
+    del f['fam_vec']
+    assert 'fam_vec_x' not in f.gas.keys()
+
+
 def test_derived_quantity_class_override():
     """tests that the right subclass is selected for a derived quantity, whether
     or not we use the deprecated method"""

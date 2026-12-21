@@ -337,10 +337,15 @@ class SimSnap(ContainerWithPhysicalUnitsOption, iter_subclasses.IterableSubclass
         self._set_array(name, ax, index)
 
     def __delitem__(self, name):
+        # if this is a 3D array, its 1D slices must be deleted along with it
+        names_1D = self._array_name_ND_to_1D(name)
+
         if name in self._family_arrays:
             # mustn't have simulation-level array of this name
             assert name not in self._arrays
             del self._family_arrays[name]
+            for name_1D in names_1D:
+                self._family_arrays.pop(name_1D, None)
 
             for v in self._family_derived_array_names.values():
                 if name in v:
@@ -348,6 +353,8 @@ class SimSnap(ContainerWithPhysicalUnitsOption, iter_subclasses.IterableSubclass
 
         else:
             del self._arrays[name]
+            for name_1D in names_1D:
+                self._arrays.pop(name_1D, None)
             if name in self._derived_array_names:
                 del self._derived_array_names[
                     self._derived_array_names.index(name)]
@@ -1312,6 +1319,11 @@ class SimSnap(ContainerWithPhysicalUnitsOption, iter_subclasses.IterableSubclass
         del self._family_arrays[array_name][family]
         if len(self._family_arrays[array_name]) == 0:
             del self._family_arrays[array_name]
+
+        # if this is a 3D array, its 1D slices must be deleted along with it
+        for name_1D in self._array_name_ND_to_1D(array_name):
+            if family in self._family_arrays.get(name_1D, {}):
+                self._del_family_array(name_1D, family)
 
         derive_track = self._family_derived_array_names[family]
         if array_name in derive_track:
