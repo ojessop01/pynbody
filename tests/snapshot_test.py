@@ -238,6 +238,25 @@ def test_immediate_mode():
         assert isinstance(f[[600, 603, 670]].dm['r'], pynbody.array.SimArray)
 
 
+def test_immediate_mode_family_arrays():
+    f_fam = pynbody.new(dm=2, gas=4, star=4)
+    f_fam.gas['foo'] = np.arange(4.)
+    f_fam.star['foo'] = np.arange(10., 14.)
+
+    first = f_fam[[2, 3, 6]]
+    second = f_fam[[4, 5, 8, 9]]
+
+    with f_fam.immediate_mode:
+        for _ in range(2): # second time around, results come from the cache
+            np.testing.assert_array_equal(first.gas['foo'], [0., 1.])
+            np.testing.assert_array_equal(second.gas['foo'], [2., 3.])
+            np.testing.assert_array_equal(first.star['foo'], [10.])
+            np.testing.assert_array_equal(second.star['foo'], [12., 13.])
+            np.testing.assert_array_equal(second[[1, 3]].star['foo'], [13.])
+        assert second.gas['foo'] is second.gas['foo']
+        assert type(second.gas['foo']) is pynbody.array.SimArray
+
+
 def test_immediate_mode_is_per_thread():
     sub = f.dm[[1, 6, 52]]
     other_inside = threading.Event()
