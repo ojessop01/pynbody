@@ -679,6 +679,8 @@ class ImageRenderer(ImageRendererBase):
                                               for name in ('mass', 'rho', 'x', 'y', 'z', self._smooth))
                 array = self._array
 
+        smooth = units.in_units_if_known(smooth, x.units)
+
         native_units = self._get_native_output_units(array, mass, rho, smooth)
 
         if self._out_units is not None:

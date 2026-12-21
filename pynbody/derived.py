@@ -139,8 +139,11 @@ def _v_sph_operation(self, op):
     if op in ['div', 'curl']:
         sm.units /= self['pos'].units
 
-    self.kdtree.set_array_ref('rho', self['rho'])
-    self.kdtree.set_array_ref('smooth', self['smooth'])
+    # The tree knows nothing about units, so everything must be consistent with the positions and masses
+    pos_units = self['pos'].units
+    rho_units = self['mass'].units / pos_units ** 3
+    self.kdtree.set_array_ref('rho', units.in_units_if_known(self['rho'], rho_units))
+    self.kdtree.set_array_ref('smooth', units.in_units_if_known(self['smooth'], pos_units))
     self.kdtree.set_array_ref('mass', self['mass'])
     self.kdtree.set_array_ref('qty', self['vel'])
     self.kdtree.set_array_ref('qty_sm', sm)
