@@ -276,7 +276,8 @@ class HBTPlusCatalogueWithGroups(HaloCatalogue):
             raise ValueError("The HBT+ catalogue contains host groups that are not in the group catalogue")
         self._children = [[] for _ in range(len(group_cat))]
         for hbt_index, hbt_number in enumerate(hbt_cat.number_mapper):
-            self._children[self._hbt_host_groups[hbt_index]].append(hbt_number)
+            if self._hbt_host_groups[hbt_index] >= 0:  # HBT+ uses -1 for subhalos which are not in any group
+                self._children[self._hbt_host_groups[hbt_index]].append(hbt_number)
         self._children = [np.array(c) for c in self._children]
 
         super().__init__(group_cat.base, group_cat.number_mapper)
