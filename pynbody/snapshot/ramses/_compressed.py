@@ -119,30 +119,43 @@ def _unshuffle(data, element: int):
     return out
 
 
-def _cached_frame(key, make) -> np.ndarray:
-    """The decompressed frame *key*, from the cache, or made by make() and kept"""
+def _decompress_frames(dctx, frames: list, nbytes: list, name: str) -> list:
+    """Decompress zstd frames (bytes-like objects) holding *nbytes* bytes each, in one call that does not hold the
+    GIL; the results are left shuffled, if they were"""
+    if not frames:
+        return []
+    try:
+        out = dctx.multi_decompress_to_buffer(frames, decompressed_sizes=np.asarray(nbytes, np.uint64).tobytes())
+    except _zstandard().ZstdError as e:
+        raise OSError(f"{name} is damaged: a frame cannot be decompressed ({e})") from e
+    return [np.frombuffer(out[k], dtype=np.uint8) for k in range(len(frames))]
+
+
+def _decompressed(file, indices: list, compressed) -> list:
+    """The decompressed (still shuffled) frames *indices* of *file* (a CompressedFile or Fetched), from the cache
+    where they are there; compressed(missing) gives the compressed bytes of the frames that are not, which are then
+    decompressed together and kept"""
     global _frame_cache_used
+    found = {}
     with _frame_cache_lock:
-        frame = _frame_cache.get(key)
-        if frame is not None:
-            _frame_cache.move_to_end(key)
-            return frame
-    frame = make()
-    with _frame_cache_lock:
-        if key not in _frame_cache and len(frame) <= frame_cache_nbytes:
-            _frame_cache[key] = frame
-            _frame_cache_used += len(frame)
+        for i in indices:
+            frame = _frame_cache.get((file._identity, i))
+            if frame is not None:
+                _frame_cache.move_to_end((file._identity, i))
+                found[i] = frame
+    missing = [i for i in indices if i not in found]
+    if missing:
+        new = _decompress_frames(_zstandard().ZstdDecompressor(), compressed(missing),
+                                 [int(file._start[i + 1] - file._start[i]) for i in missing], file.name)
+        found.update(zip(missing, new))
+        with _frame_cache_lock:
+            for i, frame in zip(missing, new):
+                if (file._identity, i) not in _frame_cache and len(frame) <= frame_cache_nbytes:
+                    _frame_cache[(file._identity, i)] = frame
+                    _frame_cache_used += len(frame)
             while _frame_cache_used > frame_cache_nbytes:
                 _frame_cache_used -= len(_frame_cache.popitem(last=False)[1])
-    return frame
-
-
-def _decompress_frame(dctx, data, nbytes: int, shuffle: int, name: str, i: int) -> np.ndarray:
-    try:
-        frame = dctx.decompress(data, max_output_size=nbytes)
-    except _zstandard().ZstdError as e:
-        raise OSError(f"{name} is damaged: frame {i} cannot be decompressed ({e})") from e
-    return _unshuffle(frame, shuffle) if shuffle else np.frombuffer(frame, dtype=np.uint8)
+    return [found[i] for i in indices]
 
 
 class CompressedFile(io.RawIOBase):
@@ -153,7 +166,6 @@ class CompressedFile(io.RawIOBase):
         super().__init__()
         self._f = f
         self._pos = 0
-        self._decompressor = _zstandard().ZstdDecompressor()
         compressed, uncompressed, self._shuffle = self._read_tables()
         self._compressed_start = np.concatenate(([0], np.cumsum(compressed)))
         self._start = np.concatenate(([0], np.cumsum(uncompressed)))
@@ -231,22 +243,15 @@ class CompressedFile(io.RawIOBase):
         return bytes(buf)
 
     def _frames(self, first, last):
-        """Decompress frames first..last (or take them from the cache), reading their compressed bytes at once"""
-        compressed = None
-        frames = []
-        for i in range(first, last + 1):
-            def make(i=i):
-                nonlocal compressed
-                if compressed is None:
-                    c0, c1 = int(self._compressed_start[first]), int(self._compressed_start[last + 1])
-                    self._f.seek(c0)
-                    compressed = (c0, memoryview(self._f.read(c1 - c0)))
-                c0, data = compressed
-                return _decompress_frame(self._decompressor,
-                                         data[self._compressed_start[i] - c0:self._compressed_start[i + 1] - c0],
-                                         int(self._start[i + 1] - self._start[i]), self._shuffle, self.name, i)
-            frames.append(_cached_frame((self._identity, i), make))
-        return frames
+        """The decompressed, unshuffled frames first..last (from the cache where possible)"""
+        def compressed(missing):
+            c0, c1 = int(self._compressed_start[missing[0]]), int(self._compressed_start[missing[-1] + 1])
+            self._f.seek(c0)
+            data = memoryview(self._f.read(c1 - c0))
+            return [data[self._compressed_start[i] - c0:self._compressed_start[i + 1] - c0] for i in missing]
+
+        frames = _decompressed(self, list(range(first, last + 1)), compressed)
+        return [_unshuffle(frame, self._shuffle) for frame in frames] if self._shuffle else frames
 
     def fetch(self, reads, gap: int = 0) -> Fetched:
         """Read, without decompressing them, the frames covering the byte ranges *reads* (rows of uncompressed offset,
@@ -302,19 +307,16 @@ class Fetched:
         return sum(len(v) for v in self._frames.values())
 
     def expand(self, nbytes: int) -> np.ndarray:
-        dctx = _zstandard().ZstdDecompressor()
-        frames = {i: _cached_frame((self._identity, i), lambda i=i, data=data: _decompress_frame(
-            dctx, data, int(self._start[i + 1] - self._start[i]), self._shuffle, self.name, i))
-                  for i, data in self._frames.items()}
+        """Decompress the frames (in one call, or from the cache) and copy the byte ranges from them, unshuffling as
+        they are copied (in a kernel, straight from the decompressed frames), so that little is done while
+        holding the GIL"""
         buf = np.empty(nbytes, dtype=np.uint8)
-        start = self._start
-        for offset, n, at in self._reads.tolist():
-            i = int(np.searchsorted(start, offset, side='right')) - 1
-            while n > 0:
-                a = offset - int(start[i])
-                take = min(n, len(frames[i]) - a)
-                buf[at:at + take] = frames[i][a:a + take]
-                offset, at, n, i = offset + take, at + take, n - take, i + 1
+        if not self._frames:
+            return buf
+        indices = sorted(self._frames)
+        frames = _decompressed(self, indices, lambda missing: [self._frames[i] for i in missing])
+        kernels.expand_frames(frames, np.ascontiguousarray(self._start[indices], dtype=np.int64),
+                              np.ascontiguousarray(self._reads, dtype=np.int64), buf, self._shuffle)
         return buf
 
 

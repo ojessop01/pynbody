@@ -177,8 +177,8 @@ def test_decompression_happens_on_decoding_threads(tmp_path, small_frames, monke
     monkeypatch.setitem(_execute.config, 'io-threads', 2)
     monkeypatch.setattr(_execute, 'job_nbytes', 16 * 1024)  # (so that the test files make several jobs)
     names = []
-    decompress = _compressed._decompress_frame
-    monkeypatch.setattr(_compressed, "_decompress_frame",
+    decompress = _compressed._decompress_frames
+    monkeypatch.setattr(_compressed, "_decompress_frames",
                         lambda *args: names.append(threading.current_thread().name) or decompress(*args))
     f = pynbody.load(str(work))
     names.clear()  # (opening reads the AMR headers through the file object; only loads are planned reads)
@@ -300,8 +300,9 @@ def test_unwritable_output(tmp_path):
 def test_frame_cache_reuses_frames_and_stays_bounded(tmp_path, small_frames, monkeypatch):
     _compressed.compress_file(_binary, tmp_path / "f")
     decompressed = []
-    decompress = _compressed._decompress_frame
-    monkeypatch.setattr(_compressed, "_decompress_frame", lambda *args: decompressed.append(args[-1]) or decompress(*args))
+    decompress = _compressed._decompress_frames
+    monkeypatch.setattr(_compressed, "_decompress_frames",
+                        lambda dctx, frames, *args: decompressed.extend(frames) or decompress(dctx, frames, *args))
     monkeypatch.setattr(_compressed, "_frame_cache", __import__("collections").OrderedDict())
     monkeypatch.setattr(_compressed, "_frame_cache_used", 0)
     reads = np.array([[100, 20_000, 0]])

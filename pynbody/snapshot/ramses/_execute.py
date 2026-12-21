@@ -122,8 +122,9 @@ def read_gap(paths: list[str]) -> int:
 def compressed_fetch_gap(paths: list[str]) -> int:
     """How far apart, in compressed bytes, the frames that a piece of a compressed file needs may be and still be
     fetched in one go (see :meth:`._compressed.CompressedFile.fetch`): about what could be read in the time a request
-    takes, as for the read gap of uncompressed files"""
-    return min(filesystem.request_gap(filesystem.filesystem_type(paths[0]) if paths else None), job_nbytes // 4)
+    takes, as for the read gap of uncompressed files, but at most 64 KB. (Compressed data are dense, so a wider gap
+    spans many frames that are not needed; and each array loaded fetches again what lies between.)"""
+    return min(filesystem.request_gap(filesystem.filesystem_type(paths[0]) if paths else None), 64 * 1024)
 
 
 def _is_compressed(path: str) -> bool:
