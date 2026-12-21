@@ -601,20 +601,23 @@ class ApproximateImageRenderer(MultipassImageRenderer):
         adjusted so that in each stage the smoothing length is within a factor of 2 of the resolution of the image.
         """
         super().__init__(base, levels, share_geometry=False)
+        smooth_min = 0
         for level, renderer in enumerate(self._subrenderers):
-            if level == 0:
-                renderer.set_smooth_range(0, factor)
-            elif level == levels - 1:
-                renderer.set_smooth_range(1, None)
-            else:
-                renderer.set_smooth_range(1, factor)
-            renderer.set_resolution(base._geometry.nx // (factor ** level))
+            for n in 'nx', 'ny', 'nz':
+                setattr(renderer.geometry, n, max(getattr(base.geometry, n) // factor ** level, 1))
+            if level > 0:
+                # Start exactly where the previous level stopped. This is one pixel, unless the resolution of the
+                # previous level is not divisible by factor, in which case the pixels are slightly bigger than
+                # factor x the previous ones.
+                smooth_min = factor * renderer.geometry.nx / self._subrenderers[level - 1].geometry.nx
+            renderer.set_smooth_range(smooth_min, factor if level < levels - 1 else None)
 
     def _apply_zoom(self, images):
         """Apply a zoom to the images, to account for the fact that the images are rendered at different resolutions."""
         zoomed_images = [images[0]]
         for i in images[1:]:
-            zoomed_result = scipy.ndimage.zoom(i, len(images[0])/len(i), order=1, grid_mode=True, mode='grid-constant')
+            zoom = [n_out/n_in for n_out, n_in in zip(images[0].shape, i.shape)]
+            zoomed_result = scipy.ndimage.zoom(i, zoom, order=1, grid_mode=True, mode='grid-constant')
             assert zoomed_result.shape == images[0].shape
             zoomed_images.append(zoomed_result)
         return zoomed_images
