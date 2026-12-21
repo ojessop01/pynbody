@@ -237,7 +237,7 @@ class Sphere(Filter):
             will be correctly accounted for.
         """
 
-        self.cen = np.asarray(cen)
+        self.cen = np.asanyarray(cen)
         if self.cen.shape != (3,):
             raise ValueError("Centre must be length 3 array")
 
@@ -260,7 +260,7 @@ class Sphere(Filter):
         radius = self.radius
         cen = self.cen
         if units.has_units(cen):
-            cen = cen.in_units(pos.units)
+            cen = cen.in_units(pos.units, **pos.conversion_context())
         if units.is_unit_like(radius):
             radius = float(radius.in_units(pos.units,
                                            **pos.conversion_context()))
@@ -411,7 +411,7 @@ class Disc(Filter):
             The centre of the disc. If a :class:`pynbody.snapshot.simsnap.SimArray`, units can be provided and
             will be correctly accounted for.
         """
-        self.cen = np.asarray(cen)
+        self.cen = np.asanyarray(cen)
         if self.cen.shape != (3,):
             raise ValueError("Centre must be length 3 array")
 
@@ -427,15 +427,18 @@ class Disc(Filter):
     def __call__(self, sim):
         radius = self.radius
         height = self.height
+        cen = self.cen
 
+        if units.has_units(cen):
+            cen = cen.in_units(sim["pos"].units, **sim["pos"].conversion_context())
         if units.is_unit_like(radius):
             radius = float(
                 radius.in_units(sim["pos"].units, **sim["pos"].conversion_context()))
         if units.is_unit_like(height):
             height = float(
                 height.in_units(sim["pos"].units, **sim["pos"].conversion_context()))
-        distance = (((sim["pos"] - self.cen)[:, :2]) ** 2).sum(axis=1)
-        return (distance < radius ** 2) * (np.abs(sim["z"] - self.cen[2]) < height)
+        distance = (((sim["pos"] - cen)[:, :2]) ** 2).sum(axis=1)
+        return (distance < radius ** 2) * (np.abs(sim["z"] - cen[2]) < height)
 
     def __repr__(self):
         radius = self.radius

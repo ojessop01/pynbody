@@ -379,6 +379,7 @@ class RamsesSnap(SimSnap):
             region.f1, region.f2 = self._region_in_code_units(region.f1), self._region_in_code_units(region.f2)
         elif isinstance(region, filt.Sphere):
             region.radius = in_code_units(region.radius)
+            region.cen = np.asarray(in_code_units(region.cen))
         elif isinstance(region, filt.Cuboid):
             region.x1, region.y1, region.z1, region.x2, region.y2, region.z2 = (
                 in_code_units(x) for x in (region.x1, region.y1, region.z1, region.x2, region.y2, region.z2))
