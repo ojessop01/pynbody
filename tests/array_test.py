@@ -122,6 +122,10 @@ def test_unit_tracking():
 
     npt.assert_allclose(x**(3,2), x.view(np.ndarray)**1.5) # double check the right power was taken
 
+    for exponent in np.int32(3), np.int64(3), np.float32(1.5), np.float64(1.5):
+        assert (x ** exponent).units == (x ** exponent.item()).units
+        npt.assert_allclose(x ** exponent, x.view(np.ndarray) ** exponent)
+
     assert ((x / y).units.ratio("") - 1.e-3) < 1.e-12
 
     if hasattr(np.mean(x), 'units'):
