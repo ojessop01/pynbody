@@ -125,6 +125,17 @@ def test_hdf_ordering(snap):
     assert snap._family_slice[pynbody.family.star] == slice(4174059, 4194304, None)
 
 
+def test_shielded_hi_derivation(subfind):
+    """The pressure needed for self-shielding is itself derived using ionisation fractions of helium"""
+    gas = subfind.gas
+    gas['rho'], gas['temp'] # noqa
+    subfind.physical_units(persistent=False)
+
+    hi_shielded = gas['HIeos']
+    unshielded = (gas['OnEquationOfState'] != 1.) & (gas['p'].in_units('K k cm**-3') <= 150.)
+    assert unshielded.any()
+    npt.assert_allclose(hi_shielded[unshielded], gas['HI'][unshielded])
+
 def test_mass_in_header():
     f = pynbody.load("testdata/gadget3/snap_028_z000p000.0.hdf5")
     f.physical_units()
