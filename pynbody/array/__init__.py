@@ -970,6 +970,9 @@ def _pow_units(a, b):
         b = fractions.Fraction(b[0], b[1])
         numeric_b = float(b)
 
+    if isinstance(b, (np.integer, np.floating)):
+        b = b.item()
+
     if isinstance(b, float):
         b = fractions.Fraction(b).limit_denominator(1000)
 
@@ -978,7 +981,7 @@ def _pow_units(a, b):
         return None
 
     if a_units is not None:
-        if not (isinstance(numeric_b, int) or isinstance(numeric_b, float)):
+        if not isinstance(numeric_b, (int, float, np.integer, np.floating)):
             raise units.UnitsException(f"Don't know how to take the power of a unit with exponent of type {type(b)}")
         return a_units ** b, (a.view(np.ndarray), numeric_b)
     else:
