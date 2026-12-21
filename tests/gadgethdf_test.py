@@ -293,6 +293,15 @@ def test_pressure_derivation(snap):
     npt.assert_allclose(p[oneos], expected_oneos.in_units(p.units))
 
 
+def test_pressure_derivation_in_original_units(snap):
+    """The pressure should be the same whether or not it is derived in comoving units"""
+    p = snap.gas['p'].in_units('Pa', **snap.conversion_context())
+
+    snap_physical = pynbody.load('testdata/gadget3/data/snapshot_103/snap_103.hdf5')
+    snap_physical.physical_units()
+    npt.assert_allclose(p, snap_physical.gas['p'].in_units('Pa'), rtol=1e-5)
+
+
 def test_load_copy_issue_955(snap):
     # condition: A single-file snapshot with a PartType length greater than max_buf; 
     # select a slice across chunk boundary
