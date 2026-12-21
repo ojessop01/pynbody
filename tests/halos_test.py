@@ -1088,6 +1088,16 @@ def test_grp_catalogue_with_ignore_value(snap_with_grp, do_load_all, ignore_valu
                 assert (h[halo_number]['id'] == f[f['grp'] == halo_number]['id']).all()
 
 
+@pytest.mark.parametrize("ignore_value", [-1, 10])
+def test_grp_catalogue_with_absent_ignore_value(snap_with_grp, ignore_value):
+    """If all particles are in halos, there is nothing to ignore"""
+    h = pynbody.halo.number_array.HaloNumberCatalogue(snap_with_grp, ignore=ignore_value)
+    h.load_all()
+
+    assert (h.keys() == np.unique(snap_with_grp['grp'])).all()
+    for halo_number in h.keys():
+        assert (h[halo_number]['id'] == snap_with_grp[snap_with_grp['grp'] == halo_number]['id']).all()
+
 @pytest.mark.parametrize("ignore_value", [None, -3, 7])
 def test_grp_catalogue_with_awkward_halo_numbers(ignore_value):
     """Halo boundaries are derived from per-halo-number counts, so gaps and unequal sizes must line up.

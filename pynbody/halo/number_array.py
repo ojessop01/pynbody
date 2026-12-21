@@ -35,7 +35,7 @@ class HaloNumberCatalogue(HaloCatalogue):
 
     def _trim_array_for_ignore(self, array):
         assert len(array) == len(self._halo_numbers)
-        if self._ignore is None:
+        if self._ignore is None or self._ignore not in self._halo_numbers:
             return array
         if self._ignore == self._halo_numbers[0]:
             return array[1:]
