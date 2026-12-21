@@ -363,6 +363,14 @@ def test_set_units_system(sim_with_units):
     assert sim_with_units['mass'].units == '10 Msol'
     np.testing.assert_allclose(sim_with_units['mass'], 1.0)
 
+def test_set_units_system_family_array(sim_with_units):
+    sim_with_units.star['rho'] = np.ones(5)
+    sim_with_units.star['rho'].units = 'Msol kpc^-3'
+
+    sim_with_units.set_units_system(distance="Mpc")
+    assert sim_with_units.star['rho'].units == 'Msol Mpc^-3'
+    np.testing.assert_allclose(sim_with_units.star['rho'], 1.0)
+
 def test_set_units_system_after_units_change(sim_with_units):
 
     sim_with_units.physical_units(distance="pc")
