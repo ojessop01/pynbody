@@ -1857,21 +1857,21 @@ def feh(self) :
 def sixh(self) :
     minsi = np.amin(self['Si'][np.where(self['Si'] > 0)])
     self['Si'][np.where(self['Si'] == 0)]=minsi
-    return np.log10(self['Si']/self['Si']) - np.log10(XSOLSi/XSOLH)
+    return np.log10(self['Si']/self['H']) - np.log10(XSOLSi/XSOLH)
 
 @GadgetHDFSnap.derived_array
 @SubFindHDFSnap.derived_array
 def sxh(self) :
     minsx = np.amin(self['S'][np.where(self['S'] > 0)])
     self['S'][np.where(self['S'] == 0)]=minsx
-    return np.log10(self['S']/self['S']) - np.log10(XSOLS/XSOLH)
+    return np.log10(self['S']/self['H']) - np.log10(XSOLS/XSOLH)
 
 @GadgetHDFSnap.derived_array
 @SubFindHDFSnap.derived_array
 def mgxh(self) :
     minmg = np.amin(self['Mg'][np.where(self['Mg'] > 0)])
     self['Mg'][np.where(self['Mg'] == 0)]=minmg
-    return np.log10(self['Mg']/self['Mg']) - np.log10(XSOLMg/XSOLH)
+    return np.log10(self['Mg']/self['H']) - np.log10(XSOLMg/XSOLH)
 
 @GadgetHDFSnap.derived_array
 @SubFindHDFSnap.derived_array
@@ -1885,13 +1885,13 @@ def oxh(self) :
 def nexh(self) :
     minne = np.amin(self['Ne'][np.where(self['Ne'] > 0)])
     self['Ne'][np.where(self['Ne'] == 0)]=minne
-    return np.log10(self['Ne']/self['Ne']) - np.log10(XSOLNe/XSOLH)
+    return np.log10(self['Ne']/self['H']) - np.log10(XSOLNe/XSOLH)
 
 @SubFindHDFSnap.derived_array
 def hexh(self) :
     minhe = np.amin(self['He'][np.where(self['He'] > 0)])
     self['He'][np.where(self['He'] == 0)]=minhe
-    return np.log10(self['He']/self['He']) - np.log10(XSOLHe/XSOLH)
+    return np.log10(self['He']/self['H']) - np.log10(XSOLHe/XSOLH)
 
 @GadgetHDFSnap.derived_array
 @SubFindHDFSnap.derived_array
@@ -1912,7 +1912,7 @@ def caxh(self) :
 def nxh(self) :
     minnx = np.amin(self['N'][np.where(self['N'] > 0)])
     self['N'][np.where(self['N'] == 0)]=minnx
-    return np.log10(self['N']/self['H']) - np.log10(XSOLH/XSOLH)
+    return np.log10(self['N']/self['H']) - np.log10(XSOLN/XSOLH)
 
 @GadgetHDFSnap.derived_array
 @SubFindHDFSnap.derived_array

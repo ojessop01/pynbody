@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 import pynbody
+from pynbody.snapshot.copy_on_access import CopyOnAccessSimSnap
 
 
 def setup_module():
@@ -108,6 +109,20 @@ def test_spherical_coordinates_after_coordinate_transform():
     # And translation + rotation
     with f.translate(pynbody.array.SimArray([-100, 140, 200], units='kpc')).rotate_x(173):
         test_spherical_coordinates_arrays()
+
+@pytest.mark.parametrize("array_name, element",
+                         [('feh', 'Fe'), ('sixh', 'Si'), ('sxh', 'S'), ('mgxh', 'Mg'), ('oxh', 'O'), ('nexh', 'Ne'),
+                          ('hexh', 'He'), ('cxh', 'C'), ('caxh', 'Ca'), ('nxh', 'N')])
+def test_gadgethdf_abundances(array_name, element):
+    gadgethdf = pynbody.snapshot.gadgethdf
+
+    f_metals = pynbody.new(gas=3)
+    f_metals['H'] = gadgethdf.XSOLH
+    f_metals[element] = getattr(gadgethdf, "XSOL" + element) * np.array([0.1, 1.0, 10.0])
+
+    # SubFindHDFSnap has all the derived abundance arrays of GadgetHDFSnap, plus hexh
+    f_metals = CopyOnAccessSimSnap(f_metals, gadgethdf.SubFindHDFSnap)
+    np.testing.assert_allclose(f_metals[array_name], [-1.0, 0.0, 1.0], atol=1e-10)
 
 class ExampleSnap(pynbody.snapshot.SimSnap):
     pass
