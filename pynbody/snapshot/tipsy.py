@@ -88,12 +88,12 @@ class TipsySnap(SimSnap):
         # by default all fields are floats -- we look at the param file to determine
         # whether we should expect some doubles
 
-        if self._paramfile.get('bDoublePos', 0):
+        if int(self._paramfile.get('bDoublePos', 0)):
             ptype = 'd'
         else:
             ptype = 'f'
 
-        if self._paramfile.get('bDoubleVel', 0):
+        if int(self._paramfile.get('bDoubleVel', 0)):
             vtype = 'd'
         else:
             vtype = 'f'
@@ -504,31 +504,13 @@ class TipsySnap(SimSnap):
         # describe the file structure as list of (num_parts,
         # [list_of_properties])
 
-        if type(snapshot) is not TipsySnap:
-            if double_pos is None:
-                double_pos = False
-            if double_vel is None:
-                double_vel = False
-            ptype = 'd' if double_pos else 'f'
-            vtype = 'd' if double_vel else 'f'
-
-        else:
-            dpos_param = snapshot._paramfile.get('bDoublePos', False)
-            dvel_param = snapshot._paramfile.get('bDoubleVel', False)
-
-            if double_pos:
-                ptype = 'd'
-            elif not double_pos:
-                ptype = 'f'
-            else:
-                ptype = 'd' if dpos_param else 'f'
-
-            if double_vel:
-                vtype = 'd'
-            elif not double_vel:
-                vtype = 'f'
-            else:
-                vtype = 'd' if dvel_param else 'f'
+        paramfile = snapshot._paramfile if type(snapshot) is TipsySnap else {}
+        if double_pos is None:
+            double_pos = int(paramfile.get('bDoublePos', 0))
+        if double_vel is None:
+            double_vel = int(paramfile.get('bDoubleVel', 0))
+        ptype = 'd' if double_pos else 'f'
+        vtype = 'd' if double_vel else 'f'
 
         g_dtype = np.dtype({'names': ("mass", "x", "y", "z", "vx", "vy", "vz", "rho", "temp", "eps", "metals", "phi"),
                             'formats': ('f', ptype, ptype, ptype, vtype, vtype, vtype, 'f', 'f', 'f', 'f', 'f')})
