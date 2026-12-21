@@ -106,6 +106,19 @@ def test_family_morphing():
     assert (b(f2).dm['iord']==np.array([0,2,4,1,3])).all()
     assert (b(f2).gas['iord'] == np.array([6, 8, 5, 7, 9])).all()
 
+def test_bridge_iord_beyond_end_of_target():
+    """Test that an iord larger than any in the target is not matched to whatever lies beyond the target in memory"""
+    f1 = pynbody.new(gas=4, dm=3)
+    f2 = pynbody.new(gas=3, dm=3)
+    f1['iord'] = np.arange(7)
+    f2['iord'] = np.arange(6) # so that iord 3 is gas in f1, but in f2 is the first dm particle, just after the gas
+
+    b = pynbody.bridge.OrderBridge(f1, f2, only_families=['gas'])
+
+    bridged = b(f1.gas)
+    assert len(bridged.dm) == 0
+    assert (bridged['iord'] == [0, 1, 2]).all()
+
 def test_ramses_bridge():
     """Test that we can make a usable bridge from ramses files.
 
