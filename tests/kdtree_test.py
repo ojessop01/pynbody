@@ -231,6 +231,37 @@ def test_div_curl_smoothing(div_curl):
     npt.assert_equal(f.g['vorticity'], f.g['v_curl'])
     assert f.g['vorticity'].units == f.g['vel'].units/f.g['pos'].units
 
+@pytest.mark.parametrize("name, unit", [('rho', 'kg m^-3'), ('smooth', 'pc'), ('mass', 'kg')])
+def test_sph_operations_with_converted_units(name, unit):
+    """SPH operations and images must not be affected by converting the units of the arrays that they use"""
+    def make_snapshot():
+        np.random.seed(1337)
+        f = pynbody.new(gas=1000)
+        f['pos'] = np.random.uniform(-0.5, 0.5, size=(1000, 3))
+        f['pos'].units = 'kpc'
+        f['vel'] = f['pos'].view(np.ndarray) * [1.0, 2.0, 3.0]
+        f['vel'].units = 'km s^-1'
+        f['mass'] = np.ones(1000)
+        f['mass'].units = 'Msol'
+        f['smooth'], f['rho']
+        return f
+
+    def image(f):
+        return pynbody.sph.render_image(f, 'rho', width=0.5, resolution=20, out_units='Msol kpc^-2')
+
+    f = make_snapshot()
+    f_converted = make_snapshot()
+    f_converted[name].convert_units(unit)
+
+    for op in 'v_mean', 'v_disp', 'v_div', 'v_curl':
+        npt.assert_allclose(f_converted[op], f[op], rtol=1e-6)
+    npt.assert_allclose(image(f_converted), image(f), rtol=1e-5)
+
+    if name != 'rho':
+        del f_converted['rho']
+        npt.assert_allclose(f_converted['rho'].in_units('Msol kpc^-3'), f['rho'], rtol=1e-6)
+
+
 def test_kdtree_parallel_build():
     """Check that the parallel tree build results in an identical tree to the serial build.
 

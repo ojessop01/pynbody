@@ -903,6 +903,14 @@ def get_item_with_unit(array, item):
         return array[item]
 
 
+def in_units_if_known(array, unit):
+    """Return array in the specified unit, or unchanged if it is already in that unit or if either unit is unknown"""
+    if has_unit(array) and not hasattr(unit, '_no_unit') and array.units != unit:
+        return array.in_units(unit)
+    else:
+        return array
+
+
 def is_unit(obj):
     """Returns True if the specified object represents a unit"""
 

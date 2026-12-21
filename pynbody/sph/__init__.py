@@ -90,7 +90,8 @@ def rho(sim):
     start = time.time()
 
 
-    sim.kdtree.set_array_ref('smooth', _get_smooth_array_ensuring_compatibility(sim))
+    smooth_ar = units.in_units_if_known(_get_smooth_array_ensuring_compatibility(sim), sim['pos'].units)
+    sim.kdtree.set_array_ref('smooth', smooth_ar)
     sim.kdtree.set_array_ref('mass', sim['mass'])
     sim.kdtree.set_array_ref('rho', rho)
 
