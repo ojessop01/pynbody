@@ -136,6 +136,14 @@ def test_mass_in_header():
     # don't load all masses, allow it to be loaded for DM only
     assert np.allclose(f.dm['mass'][0], 3982880.471745421)
 
+def test_hi_derivation_in_physical_units(subfind):
+    """Ion fractions have no units, so there is nothing to convert after a call to physical_units"""
+    hi = subfind.gas['HI']
+
+    subfind_physical = pynbody.load('testdata/gadget3/data/subhalos_103/subhalo_103')
+    subfind_physical.physical_units()
+    npt.assert_allclose(subfind_physical.gas['HI'], hi, rtol=1e-5)
+
 def test_gadgethdf_style_units():
     f = pynbody.load("testdata/gadget3/data/snapshot_103/snap_103.hdf5")
     npt.assert_allclose(f.st['InitialMass'].units.in_units("1.989e43 g h^-1"), 1.0,
