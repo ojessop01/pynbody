@@ -1391,7 +1391,8 @@ def test_take_region_with_a_wrapping_cuboid(ramses_full_load):
 @pytest.mark.parametrize("region", [pynbody.filt.Sphere('3 Mpc', (0.5, 0.5, 0.5)),
                                     pynbody.filt.Sphere('3 Mpc a h^-1', (0.5, 0.5, 0.5)),
                                     pynbody.filt.Cuboid('-1 Mpc', '-1 Mpc', '-1 Mpc', '1 Mpc', '1 Mpc', '1 Mpc'),
-                                    pynbody.filt.Sphere('1 Mpc', (0.1, 0.1, 0.1)) | pynbody.filt.Cuboid('-1 Mpc')])
+                                    pynbody.filt.Sphere('1 Mpc', (0.1, 0.1, 0.1)) | pynbody.filt.Cuboid('-1 Mpc'),
+                                    pynbody.filt.Sphere('1 Mpc', pynbody.array.SimArray([1., 2., 3.], 'Mpc'))])
 def test_take_region_with_units(region, ramses_full_load):
     """A filter given with units is converted to code units (with the snapshot's a and h) to choose files"""
     full, pos, iord, cpu, cell_pos = ramses_full_load

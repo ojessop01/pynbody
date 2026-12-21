@@ -46,6 +46,25 @@ def test_sphere(snap):
     assert len(sp_units.intersect(sp)) == len(sp)
 
 
+@pytest.mark.parametrize("make_filter", [
+    lambda cen: pynbody.filt.Sphere('500 pc', cen),
+    lambda cen: pynbody.filt.Disc('500 pc', '200 pc', cen),
+    lambda cen: pynbody.filt.Annulus('200 pc', '500 pc', cen)
+], ids=["sphere", "disc", "annulus"])
+@pytest.mark.parametrize("comoving", [False, True])
+def test_centre_units(snap, make_filter, comoving):
+    f = snap
+    if comoving:
+        f.properties['a'] = 0.5
+        f['pos'].convert_units('kpc a')
+
+    expected = f[make_filter(f['pos'].units.ratio('kpc', a=0.5)**-1 * np.array([0.5, -0.5, 0.25]))]
+    assert len(expected) > 0
+
+    in_pc = f[make_filter(pynbody.array.SimArray([500., -500., 250.], 'pc'))]
+    npt.assert_array_equal(in_pc.get_index_list(f), expected.get_index_list(f))
+
+
 @pytest.mark.parametrize("centre", [(0.9, 0.9, 0.9), (0.99, 0.2, 0.7), (0.6, 0.6, 0.02)])
 @pytest.mark.parametrize("radius", [0.1, 0.2])
 def test_wrapping_sphere_kdtree_other_convention(wrapping_snap, centre, radius):
