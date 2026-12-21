@@ -832,6 +832,9 @@ class GadgetHDFSnap(SimSnap):
         raise RuntimeError("Not implemented")
 
     def write_array(self, array_name, fam=None, overwrite=False):
+        if self.partial_load:
+            raise RuntimeError("Writing back to partially loaded files not yet supported")
+
         translated_name = self._translate_array_name(array_name)[0]
 
         self._hdf_files.reopen_in_mode('r+')

@@ -417,6 +417,18 @@ def test_bulk_read_backends_agree(monkeypatch, filename, open_kwargs):
             npt.assert_array_equal(a, b)
 
 
+def test_write_from_partially_loaded_snapshot(tmp_path):
+    filename = tmp_path / 'snapshot.hdf5'
+    shutil.copy('testdata/gadget3/snap_028_z000p000.0.hdf5', filename)
+
+    snap = pynbody.load(filename, take=np.arange(0, 1000, 2))
+    snap['test_array'] = np.arange(len(snap))
+    with pytest.raises(RuntimeError, match="partially loaded"):
+        snap['test_array'].write()
+
+    assert 'test_array' not in pynbody.load(filename).loadable_keys()
+
+
 def test_write_then_read_directly():
     """Writing an array must not leave the bulk reader holding stale metadata"""
     filename = 'testdata/gadget3/data/snapshot_103/snap_103_bulk_copy.hdf5'
