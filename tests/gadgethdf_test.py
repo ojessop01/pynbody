@@ -116,6 +116,24 @@ def test_hi_derivation(subfind):
     # amplifies small variations in thread scheduling and floating-point operation ordering
     npt.assert_allclose(subfind.halos()[0].gas['HI'][::100],HI_answer,rtol=1e-5)
 
+def test_hi_self_shielding(snap):
+    """Gas that meets the self-shielding criteria should be neutral, and the rest should be unaffected"""
+    gas = snap.gas
+    gas['rho'], gas['u'], gas['temp'] # noqa
+    snap.physical_units(persistent=False)
+
+    shielded = (gas['OnEquationOfState'] == 1.) | ((gas['p'].in_units('K k cm**-3') > 150.) & (gas['temp'] < 10.**4.5))
+    assert shielded.any()
+    assert not shielded.all()
+
+    with pynbody.analysis.ionfrac.use_custom_ion_table('v1_duffy'):
+        hi = pynbody.analysis.ionfrac.calculate(gas, 'hi')
+    with pynbody.analysis.ionfrac.use_custom_ion_table('v1_duffy_shielded'):
+        hi_shielded = pynbody.analysis.ionfrac.calculate(gas, 'hi')
+
+    npt.assert_array_equal(hi_shielded[shielded], 1.0)
+    npt.assert_array_equal(hi_shielded[~shielded], hi[~shielded])
+
 def test_hdf_ordering(snap):
     # HDF files do not intrinsically specify the order in which the particle types occur
     # Because some operations may require stability, pynbody now imposes order by the particle type
