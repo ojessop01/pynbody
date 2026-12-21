@@ -980,16 +980,18 @@ class VerticalProfile(Profile):
     def _setup_bins(self):
         Profile._setup_bins(self)
 
-        dr = self.rmax - self.rmin
+        pos_units = self.sim['pos'].units
+        rmin, rmax = (r.in_units(pos_units, **self.sim.conversion_context()) if units.is_unit_like(r) else r
+                      for r in (self.rmin, self.rmax))
 
+        # Each bin in |z| consists of two slabs, above and below the plane. In projection, these are also split
+        # between positive and negative x.
         if self.ndim == 2:
-            self._binsize = (
-                self['bin_edges'][1:] - self['bin_edges'][:-1]) * dr
+            area = array.SimArray(4 * (rmax - rmin), pos_units)
         else:
-            area = array.SimArray(
-                np.pi * (self.rmax ** 2 - self.rmin ** 2), "kpc^2")
-            self._binsize = (
-                self['bin_edges'][1:] - self['bin_edges'][:-1]) * area
+            area = array.SimArray(2 * np.pi * (rmax ** 2 - rmin ** 2), pos_units ** 2)
+
+        self._binsize = (self['bin_edges'][1:] - self['bin_edges'][:-1]) * area
 
 
 class QuantileProfile(Profile):

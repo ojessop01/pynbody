@@ -49,6 +49,20 @@ def test_fourier_profile():
     assert(np.all(p['fourier']['amp'][2,4:20] > 0.1))
     assert(np.allclose(np.abs(p['fourier']['phi'][2,4:20]/2), np.pi/4.0, rtol=0.05))
 
+@pytest.mark.parametrize("ndim", [2, 3])
+@pytest.mark.parametrize("limits", [(2.0, 8.0, 5.0), ('2 kpc', '8 kpc', '5 kpc'), ('2000 pc', '8000 pc', '5000 pc')])
+def test_vertical_profile_density(ndim, limits):
+    """The vertical profile of a uniform medium should be flat, with the correct density"""
+    n_side = 80
+    f = pynbody.new(dm=n_side**3)
+    f['pos'] = 20 * pynbody.util.grid_gen(slice(0, n_side**3), n_side, n_side, n_side) - 10
+    f['pos'].units = 'kpc'
+    f['mass'] = 1.0
+    f['mass'].units = 'Msol'
+
+    p = pynbody.analysis.profile.VerticalProfile(f, *limits, ndim=ndim, bins=np.linspace(0, 5, 6))
+    npt.assert_allclose(p['density'].in_units(f'Msol kpc^-{ndim}'), n_side**3 / 20.**ndim, rtol=0.03)
+
 def test_create_particle_array():
     np.random.seed(1337)
     Npart = 10000
