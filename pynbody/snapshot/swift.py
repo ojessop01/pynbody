@@ -1,10 +1,11 @@
+import copy
 import re
 import warnings
 
 import h5py
 import numpy as np
 
-from .. import halo, units, util
+from .. import filt, halo, units, util
 from .gadgethdf import GadgetHDFSnap, _GadgetHdfMultiFileManager
 
 
@@ -149,7 +150,33 @@ class SwiftMultiFileManager(_GadgetHdfMultiFileManager):
         return cells
 
     def _identify_cells_to_take(self, take):
-        return np.where(take.cubic_cell_intersection(self._cell_centres))[0]
+        return np.where(self._region_in_cell_units(take).cubic_cell_intersection(self._cell_centres))[0]
+
+    def _region_in_cell_units(self, region):
+        """A copy of the filter *region* with any sizes given in units converted to the units of the cell centres, for
+        spheres and cuboids (and combinations of them); other filters as given"""
+        length_unit = ExtractScalarWrapper(self.get_unit_attrs())['Unit length in cgs (U_L)'] * units.cm
+        cosmo = ExtractScalarWrapper(self[0]['Cosmology'].attrs)
+        context = {}
+        if cosmo['Cosmological run'] == 1:
+            length_unit *= units.a
+            context = {'a': cosmo['Scale-factor'], 'h': cosmo['h']}
+
+        def in_cell_units(x):
+            if units.is_unit_like(x):
+                return x.in_units(length_unit, **context)
+            return x
+
+        region = copy.copy(region)
+        if isinstance(region, (filt.And, filt.Or)):
+            region.f1, region.f2 = self._region_in_cell_units(region.f1), self._region_in_cell_units(region.f2)
+        elif isinstance(region, filt.Sphere):
+            region.radius = in_cell_units(region.radius)
+            region.cen = np.asarray(in_cell_units(region.cen))
+        elif isinstance(region, filt.Cuboid):
+            region.x1, region.y1, region.z1, region.x2, region.y2, region.z2 = (
+                in_cell_units(x) for x in (region.x1, region.y1, region.z1, region.x2, region.y2, region.z2))
+        return region
 
     def get_unit_attrs(self):
         return self[0].parent['InternalCodeUnits'].attrs
