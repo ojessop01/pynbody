@@ -167,6 +167,16 @@ def test_IC_grid_gen():
     npt.assert_almost_equal(res2,correct2)
 
 
+def test_grid_gen_large_grid():
+    """The indices of a grid with more than 2^31 points do not fit in a 32-bit integer"""
+    n = 1300
+    indices = np.arange(2**31 - 2, 2**31 + 2)
+    expected = (np.stack([indices % n, (indices // n) % n, indices // n**2], axis=1) + 0.5) / n
+
+    npt.assert_allclose(pynbody.util.grid_gen(indices, n, n, n), expected)
+    npt.assert_allclose(pynbody.util.grid_gen(slice(2**31 - 2, 2**31 + 2), n, n, n), expected)
+
+
 def test_openmp_summations():
     np.random.seed(0)
     a = np.random.normal(size=int(5e7))

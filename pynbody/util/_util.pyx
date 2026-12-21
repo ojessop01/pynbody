@@ -72,7 +72,7 @@ def find_boundaries(np.ndarray[fused_int, ndim=1] ordered) :
 @cython.cdivision(True)
 def _grid_gen_from_slice(sl, int nx, int ny, int nz, np.ndarray[fused_float, ndim=2] pos):
     cdef float x,y,z
-    cdef int i,n, start, stop, step
+    cdef Py_ssize_t i,n, start, stop, step
 
     start = sl.start
     stop = sl.stop
@@ -100,7 +100,7 @@ def _grid_gen_from_slice(sl, int nx, int ny, int nz, np.ndarray[fused_float, ndi
 @cython.cdivision(True)
 def _grid_gen_from_indices(np.ndarray[fused_int, ndim=1] ind, int nx, int ny, int nz, np.ndarray[fused_float, ndim=2] pos):
     cdef float x,y,z
-    cdef int i,n_i,N=len(ind)
+    cdef Py_ssize_t i,n_i,N=len(ind)
 
 
     with nogil:
