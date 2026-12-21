@@ -368,43 +368,39 @@ class TipsySnap(SimSnap):
 
             max_block_size = 1024 ** 2  # particles
 
-            # describe the file structure as list of (num_parts,
-            # [list_of_properties])
-            file_structure = ((ng, family.gas, ["mass", "x", "y", "z", "vx", "vy", "vz", "rho", "temp", "eps", "metals", "phi"]),
-                              (nd, family.dm, [
-                               "mass", "x", "y", "z", "vx", "vy", "vz", "eps", "phi"]),
-                              (ns, family.star, ["mass", "x", "y", "z", "vx", "vy", "vz", "metals", "tform", "eps", "phi"]))
+            file_structure = ((ng, family.gas, self._g_dtype),
+                              (nd, family.dm, self._d_dtype),
+                              (ns, family.star, self._s_dtype))
 
             # do the read/write -- at each block, replace the relevant array
 
-            for n_left, fam, st in file_structure:
+            for n_left, fam, dtype in file_structure:
                 n_done = 0
                 self_fam = self[fam]
                 while n_left > 0:
                     n_block = min(n_left, max_block_size)
 
                     # Read in the block
-                    if(self._byteswap):
-                        g = np.frombuffer(
-                            fin.read(len(st) * n_block * 4), 'f').byteswap().reshape((n_block, len(st)))
+                    g = np.frombuffer(fin.read(dtype.itemsize * n_block), dtype=dtype)
+                    if self._byteswap:
+                        g = g.byteswap()
                     else:
-                        g = np.frombuffer(
-                            fin.read(len(st) * n_block * 4), 'f').reshape((n_block, len(st)))
+                        g = g.copy() # frombuffer returns a read-only array
 
                     if fam in fam_out:
                         self_sub = self[fam][n_done:n_done + n_block]
                         # write over the relevant data
                         with self_sub.immediate_mode:
-                            for i, name in enumerate(st):
+                            for name in dtype.names:
 
                                 if name in arrays:
                                     ar = self_sub[name]
                                     try:
                                         if ar.units != 1 and ar.units != units.NoUnit():
-                                            g[:, i] = ar.in_original_units().view(
+                                            g[name] = ar.in_original_units().view(
                                                 np.ndarray)
                                         else:
-                                            g[:, i] = ar.view(np.ndarray)
+                                            g[name] = ar.view(np.ndarray)
                                     except KeyError:
                                         pass
 
