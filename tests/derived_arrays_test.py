@@ -176,6 +176,23 @@ def test_derived_family_array_with_nonderived_partner_update():
     assert (f.star['_test_quantity']==np.arange(-10,0)).all()
 
 
+def test_derived_array_update_via_family():
+    f = pynbody.new(dm=10, star=10, class_=ExampleSnap)
+    f['input'] = np.arange(0, 20)
+    f['pos'] = np.ones((20, 3))
+    assert (f['_test_quantity'] == np.arange(2, 22)).all()
+    np.testing.assert_allclose(f['r'], np.sqrt(3.))
+
+    # modify part of the snapshot-level arrays in place, which must invalidate the snapshot-level derived arrays
+    f.dm['input'] *= 2
+    f.star['input'][0] = 100
+    f.star['pos'] *= 2
+
+    assert (f['_test_quantity'] == np.concatenate((np.arange(2, 22, 2), [102], np.arange(13, 22)))).all()
+    np.testing.assert_allclose(f.dm['r'], np.sqrt(3.))
+    np.testing.assert_allclose(f.star['r'], 2 * np.sqrt(3.))
+
+
 def test_deprecated_derived_quantity():
     with pytest.warns(DeprecationWarning):
         @ExampleSnap.derived_quantity
