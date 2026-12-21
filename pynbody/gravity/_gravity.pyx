@@ -104,8 +104,15 @@ def _direct(np.ndarray[ipos_t, ndim=2] ipos, np.ndarray[pos_t, ndim=2] pos,
 
     cdef Py_ssize_t pi, i
     cdef double dx, dy, dz, mass_i, eps_i, drsoft, drsoft3
+    cdef double sum_m_by_r, sum_x, sum_y, sum_z
 
     for pi in prange(nips, nogil=True, schedule='static'):
+        # Accumulate in double precision whatever the output type, or contributions are lost to rounding when there
+        # are many particles. (x = x + y, because cython would take x += y to be a reduction over threads.)
+        sum_m_by_r = 0
+        sum_x = 0
+        sum_y = 0
+        sum_z = 0
         for i in range(n):
             mass_i = mass[i]
             eps_i = eps[i]
@@ -114,9 +121,13 @@ def _direct(np.ndarray[ipos_t, ndim=2] ipos, np.ndarray[pos_t, ndim=2] pos,
             dz = ipos[pi,2] - pos[i,2]
             drsoft = 1.0/sqrt(dx*dx + dy*dy + dz*dz + eps_i*eps_i)
             drsoft3 = drsoft*drsoft*drsoft
-            m_by_r[pi] += mass_i * drsoft
-            m_by_r2[pi,0] += mass_i*dx * drsoft3
-            m_by_r2[pi,1] += mass_i*dy * drsoft3
-            m_by_r2[pi,2] += mass_i*dz * drsoft3
+            sum_m_by_r = sum_m_by_r + mass_i * drsoft
+            sum_x = sum_x + mass_i*dx * drsoft3
+            sum_y = sum_y + mass_i*dy * drsoft3
+            sum_z = sum_z + mass_i*dz * drsoft3
+        m_by_r[pi] = sum_m_by_r
+        m_by_r2[pi,0] = sum_x
+        m_by_r2[pi,1] = sum_y
+        m_by_r2[pi,2] = sum_z
 
     return m_by_r, m_by_r2
