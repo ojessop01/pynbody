@@ -28,7 +28,7 @@ def test_hist2d():
 
     h, xedges, yedges = hist2d(x, y, nbins=100, logscale=True, use_kde=True)
     print(repr(h[::20, ::20]))
-    npt.assert_allclose(h[::20, ::20], [[1.65773493e-06, 1.03443377e-04, 1.98391738e-02,
+    npt.assert_allclose(h[::20, ::20], [[0.00000000e+00, 1.03443377e-04, 1.98391738e-02,
            7.45085089e-03, 8.65592159e-03],
           [5.42986322e-04, 1.25838171e-01, 9.21976070e-01, 1.13240368e+00, 4.38284746e-02],
           [3.27461479e-03, 6.21391401e-01, 5.57536393e+00, 5.47845734e+00, 4.27261670e-01],
@@ -43,6 +43,18 @@ def test_hist2d():
     h, xedges, yedges = hist2d(x, y, gridsize=(100,200), logscale=False,use_kde=True)
     assert xedges.shape == (100,)
     assert yedges.shape == (200,)
+
+@pytest.mark.parametrize("plot_type", ["image", "contourf", "contour"])
+def test_hist2d_result_independent_of_plot(plot_type):
+    np.random.seed(1337)
+    x, y = np.random.randn(2, 1000)
+
+    h_no_plot, _, _ = hist2d(x, y, nbins=20, plot_type='none')
+    h, _, _ = hist2d(x, y, nbins=20, plot_type=plot_type)
+    npt.assert_array_equal(h, h_no_plot)
+
+    h, _, _ = hist2d(x, y, nbins=20, plot_type=plot_type, vmin=2, vmax=5)
+    npt.assert_array_equal(h, h_no_plot)
 
 def test_hist2d_massweight():
     np.random.seed(1337)
