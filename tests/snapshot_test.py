@@ -81,6 +81,23 @@ def test_subscript():
     assert len(a) == 6
 
 
+def test_negative_subscript():
+    f_neg = pynbody.new(dm=2, gas=3, star=4)
+    f_neg['mass'] = np.arange(9.)
+    f_neg.star['foo'] = np.arange(4.)
+
+    assert f_neg[-1]['mass'] == [8.]
+    assert f_neg[-1].star['foo'] == [3.]
+    assert f_neg[-1] == f_neg[8]
+
+    sub = f_neg[[0, -6, -3, -1]]
+    np.testing.assert_array_equal(sub.star['foo'], [1., 3.])
+    np.testing.assert_array_equal(sub.get_index_list(f_neg), [0, 3, 6, 8])
+
+    sub.star['foo'] = [10., 20.]
+    np.testing.assert_array_equal(f_neg.star['foo'], [0., 10., 2., 20.])
+
+
 def test_noarray():
     def check(z, x):
         with pytest.raises(KeyError):
