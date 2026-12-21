@@ -218,7 +218,7 @@ def mu(sim, t0=None, Y=0.245):
     except (KeyError, DependencyError):
         try:
             x = _mu_from_HI_HeI_HeII_HeIII(sim)
-        except KeyError:
+        except (KeyError, DependencyError):
             x = _mu_from_temperature_threshold(sim, Y, t0)
 
     x.units = units.Unit("1")

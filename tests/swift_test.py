@@ -248,6 +248,19 @@ def test_swift_scalefactor_in_units(load_kwargs):
 
     npt.assert_allclose(f.gas['pos'].units.in_units("Mpc a"), 1.0)
 
+def test_swift_temperature_derivation(load_kwargs):
+    """This snapshot has neither temperatures nor abundances, so a crude mean molecular mass has to be assumed"""
+    f = pynbody.load("testdata/SWIFT/snap_0150.hdf5", **load_kwargs)
+    with pytest.warns(UserWarning, match="No ionization fractions found"):
+        temp = f.gas['temp']
+
+    # ionised above 10^4 K, neutral below; close to that, the iteration used to derive the temperature may not converge
+    temp_for_unit_mu = f.gas['u'].in_units('k K m_p^-1', **f.conversion_context()).view(np.ndarray) * 2. / 3
+    hot, cold = temp > 3e4, temp < 3e3
+    assert hot.any() and cold.any()
+    npt.assert_allclose(temp[hot], temp_for_unit_mu[hot] * 4 / (8 - 5 * 0.245), rtol=1e-5)
+    npt.assert_allclose(temp[cold], temp_for_unit_mu[cold] * 4 / (4 - 3 * 0.245), rtol=1e-5)
+
 def test_ambiguous_name_mapping():
     from pynbody.snapshot import namemapper
     nm = namemapper.AdaptiveNameMapper("swift-name-mapping")
