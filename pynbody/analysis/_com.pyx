@@ -18,20 +18,20 @@ def shrink_sphere_center(np.ndarray[np.float64_t, ndim=2] pos,
                          np.ndarray[np.float64_t, ndim=1] mass,
                          int min_particles,
                          int particles_for_second_radius,
-                         float shrink_factor,
-                         float starting_rmax,
+                         double shrink_factor,
+                         double starting_rmax,
                          int num_threads,
                          int itermax=1000) :
 
     cdef int npart = len(pos)
     cdef int npart_all = len(pos)
-    cdef float r2 = 0
-    cdef float tot_mass=0
+    cdef double r2 = 0
+    cdef double tot_mass=0
     cdef np.ndarray[np.float64_t, ndim=1] com = np.zeros(3)
     cdef np.ndarray[np.float64_t, ndim=1] com_x = pos.mean(axis=0)
     cdef int i
     cdef int iternum=0
-    cdef float current_rmax = np.inf, current_rmax2
+    cdef double current_rmax = np.inf, current_rmax2
     cdef double cx, cy, cz
     cdef double offset_x, offset_y, offset_z
     cdef double pix, piy, piz, mi
