@@ -94,6 +94,23 @@ def test_ssc_bighalo():
     assert h[1]['r'].min()<0.02
 
 
+@pytest.mark.parametrize("distance, mass", [('kpc', 'Msol'), ('kpc', 'kg'), ('m', 'Msol'), ('cm', 'g')])
+def test_ssc_units(distance, mass):
+    """The shrinking sphere centre must not depend on the units, even if values exceed the single precision range"""
+    np.random.seed(1337)
+    s = pynbody.new(dm=20000)
+    s['pos'] = np.random.normal(size=(20000, 3))
+    s['pos'][:5000] = s['pos'][:5000] * 20. + 30.
+    s['pos'].units = 'kpc'
+    s['mass'] = 1e6
+    s['mass'].units = 'Msol'
+
+    s.physical_units(distance=distance, mass=mass)
+    cen = pynbody.analysis.halo.shrink_sphere_center(s)
+
+    np.testing.assert_allclose(cen.in_units('kpc'), [0., 0., 0.], atol=0.2)
+
+
 def test_binning_hmf():
     subfind = pynbody.load('testdata/gadget3/data/subhalos_103/subhalo_103')
 
