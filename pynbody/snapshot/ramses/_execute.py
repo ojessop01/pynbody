@@ -21,6 +21,7 @@ to mean that an array is not on disk at all.
 from __future__ import annotations
 
 import logging
+import os
 import typing
 
 import numpy as np
@@ -28,13 +29,17 @@ import numpy as np
 from ... import config_parser
 from ...util.bulk_read import filesystem
 from ...util.bulk_read.pipeline import Job, ReadStrategy, perform_tasks
-from . import _kernels as kernels
+from . import _compressed, _kernels as kernels
 
 logger = logging.getLogger('pynbody.snapshot.ramses')
 
 # The least a job reads, where there is enough to read: big enough that the work of handing jobs between threads is
 # small beside it, and small enough that a few per thread take little memory
 job_nbytes = 4 * 1024 * 1024
+
+# How far apart, in compressed bytes, the frames that a piece of a compressed file needs may be and still be fetched in
+# one go (compressed data are dense, so a wider gap would span many frames that are not needed)
+compressed_fetch_gap = 64 * 1024
 
 
 def _read_config():
@@ -111,6 +116,9 @@ def read_gap(paths: list[str]) -> int:
             logger.warning("Ignoring the read gap %r, which is neither a number of bytes nor 'auto'", value)
             value = 'auto'
     if value == 'auto':
+        if paths and os.path.exists(paths[0]) and _compressed.is_compressed(paths[0]):
+            # (what lies between would have to be decompressed too; see compressed_fetch_gap)
+            return 0
         value = filesystem.request_gap(filesystem.filesystem_type(paths[0]) if paths else None)
     return min(value, job_nbytes // 4)
 
@@ -141,7 +149,7 @@ class _Task:
     def file(self, path):
         if path != self._path:
             self._close()
-            self._file = open(path, 'rb')
+            self._file = _compressed.open_binary(path)
             self._path = path
         return self._file
 
@@ -210,6 +218,8 @@ def _job(task: _Task, pieces: list[Piece], nbytes: int) -> Job:
 def read_into(f, reads, nbytes: int) -> np.ndarray:
     """Read the byte ranges *reads*, rows (file offset, number of bytes, where in the buffer), of an open file into a
     new buffer of *nbytes*"""
+    if isinstance(f, _compressed.CompressedFile):
+        return f.expand(f.fetch(reads, compressed_fetch_gap), reads, nbytes)
     buf = np.empty(nbytes, dtype=np.uint8)
     view = memoryview(buf)
     for offset, n, at in reads:
@@ -233,9 +243,15 @@ def run_plan(plan, decode: typing.Callable):
 
     def make(piece):
         def read(f):
+            if isinstance(f, _compressed.CompressedFile):
+                # (only fetched here, by an input thread; decompressed by a decoding thread, in decode_piece)
+                return f, f.fetch(piece.reads, compressed_fetch_gap)
             return read_into(f, piece.reads.tolist(), piece.nbytes)
 
         def decode_piece(buf):
+            if isinstance(buf, tuple):
+                f, fetched = buf
+                buf = f.expand(fetched, piece.reads, piece.nbytes)
             failed = kernels.check_int32(buf, piece.checks)
             if failed >= 0:
                 raise ValueError(_check_failures[int(piece.checks[failed, 2])].format(path=piece.path))
