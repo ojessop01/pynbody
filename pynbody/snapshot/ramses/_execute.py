@@ -37,6 +37,10 @@ logger = logging.getLogger('pynbody.snapshot.ramses')
 # small beside it, and small enough that a few per thread take little memory
 job_nbytes = 4 * 1024 * 1024
 
+# How far apart, in compressed bytes, the frames that a piece of a compressed file needs may be and still be fetched in
+# one go (compressed data are dense, so a wider gap would span many frames that are not needed)
+compressed_fetch_gap = 64 * 1024
+
 
 def _read_config():
     def option(name, default, minimum=None):
@@ -117,12 +121,6 @@ def read_gap(paths: list[str]) -> int:
             return 0
         value = filesystem.request_gap(filesystem.filesystem_type(paths[0]) if paths else None)
     return min(value, job_nbytes // 4)
-
-
-compressed_fetch_gap = 64 * 1024
-"""How far apart, in compressed bytes, the frames that a piece of a compressed file needs may be and still be fetched
-in one go (see :meth:`._compressed.CompressedFile.fetch`). Compressed data are dense, so a wider gap would span many
-frames that are not needed."""
 
 
 def describe_nbytes(n: int) -> str:
@@ -220,6 +218,8 @@ def _job(task: _Task, pieces: list[Piece], nbytes: int) -> Job:
 def read_into(f, reads, nbytes: int) -> np.ndarray:
     """Read the byte ranges *reads*, rows (file offset, number of bytes, where in the buffer), of an open file into a
     new buffer of *nbytes*"""
+    if isinstance(f, _compressed.CompressedFile):
+        return f.expand(f.fetch(reads, compressed_fetch_gap), reads, nbytes)
     buf = np.empty(nbytes, dtype=np.uint8)
     view = memoryview(buf)
     for offset, n, at in reads:
@@ -250,8 +250,8 @@ def run_plan(plan, decode: typing.Callable):
 
         def decode_piece(buf):
             if isinstance(buf, tuple):
-                f, frames = buf
-                buf = f.expand(frames, piece.reads, piece.nbytes)
+                f, fetched = buf
+                buf = f.expand(fetched, piece.reads, piece.nbytes)
             failed = kernels.check_int32(buf, piece.checks)
             if failed >= 0:
                 raise ValueError(_check_failures[int(piece.checks[failed, 2])].format(path=piece.path))

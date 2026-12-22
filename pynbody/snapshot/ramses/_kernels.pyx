@@ -541,96 +541,90 @@ def mask_counts(const uint8_t[::1] mask, const int64_t[:, ::1] runs, int twotond
     return out
 
 
-cdef int _expand_frames(const uint8_t **frame_data, const int64_t[:, ::1] frames, const int64_t[:, ::1] reads,
-                        uint8_t *out, Py_ssize_t outlen, int element) noexcept nogil:
-    cdef Py_ssize_t r, f, lo, hi, mid, nf = frames.shape[0]
-    cdef int64_t offset, n, at, flen, a, take, whole, per, p, e, b
-    cdef const uint8_t *src
+cdef void _unshuffle(const uint8_t *src, int64_t nbytes, int64_t start, int64_t end, uint8_t *out) noexcept nogil:
+    """Copy bytes start to end of a frame of nbytes bytes, shuffled in 8-byte elements, unshuffling them"""
+    cdef int64_t per = nbytes // 8, p = start, e, n
+    cdef const uint8_t *s
+    cdef uint8_t *o
+    # byte p of the frame is byte p % 8 of element p // 8, so is stored at (p % 8) * per + p // 8
+    while p < min(end, 8 * per) and p % 8 != 0:
+        out[p - start] = src[(p % 8) * per + p // 8]
+        p += 1
+    n = max(min(end, 8 * per) - p, 0) // 8
+    s = src + p // 8
+    o = out + p - start
+    for e in range(n):  # (whole elements, written so that compilers vectorise it)
+        o[8 * e] = s[e]
+        o[8 * e + 1] = s[per + e]
+        o[8 * e + 2] = s[2 * per + e]
+        o[8 * e + 3] = s[3 * per + e]
+        o[8 * e + 4] = s[4 * per + e]
+        o[8 * e + 5] = s[5 * per + e]
+        o[8 * e + 6] = s[6 * per + e]
+        o[8 * e + 7] = s[7 * per + e]
+    p += 8 * n
+    while p < min(end, 8 * per):
+        out[p - start] = src[(p % 8) * per + p // 8]
+        p += 1
+    if p < end:  # (bytes after the last whole element are not shuffled)
+        memcpy(out + p - start, src + p, end - p)
+
+
+cdef int _expand_frames(const uint8_t **data, const int64_t[:, ::1] frames, const int64_t[:, ::1] reads,
+                        uint8_t *out, Py_ssize_t outlen, bint shuffled) noexcept nogil:
+    cdef Py_ssize_t r, lo, hi, mid, nf = frames.shape[0]
+    cdef int64_t offset, n, at, start, take
     for r in range(reads.shape[0]):
-        offset = reads[r, 0]
-        n = reads[r, 1]
-        at = reads[r, 2]
-        if n <= 0:
-            continue
+        offset, n, at = reads[r, 0], reads[r, 1], reads[r, 2]
         if at < 0 or at + n > outlen:
             return 1
-        if nf == 0 or frames[0, 0] > offset:
-            return 2
-        lo = 0
-        hi = nf - 1
-        while lo < hi:  # (the last frame starting at or before offset)
-            mid = (lo + hi + 1) // 2
-            if frames[mid, 0] <= offset:
-                lo = mid
+        lo, hi = 0, nf
+        while lo < hi:  # find the first frame ending after offset
+            mid = (lo + hi) // 2
+            if frames[mid, 1] <= offset:
+                lo = mid + 1
             else:
-                hi = mid - 1
-        f = lo
+                hi = mid
         while n > 0:
-            if f >= nf:
-                return 2
-            flen = frames[f, 1]
-            src = frame_data[f]
-            a = offset - frames[f, 0]
-            if a < 0 or a >= flen:
-                return 2
-            take = min(n, flen - a)
-            if element <= 1:
-                memcpy(out + at, src + a, take)
+            if lo >= nf or frames[lo, 0] > offset:
+                return 1
+            start = offset - frames[lo, 0]
+            take = min(n, frames[lo, 1] - offset)
+            if shuffled:
+                _unshuffle(data[lo], frames[lo, 1] - frames[lo, 0], start, start + take, out + at)
             else:
-                # (byte p of the frame is byte b of element e, stored at b * per + e once shuffled)
-                whole = flen // element * element
-                per = whole // element
-                p = a
-                e = p // element
-                b = p - e * element
-                while p < a + take and p < whole:
-                    out[at + p - a] = src[b * per + e]
-                    b += 1
-                    if b == element:
-                        b = 0
-                        e += 1
-                    p += 1
-                if p < a + take:
-                    memcpy(out + at + p - a, src + p, a + take - p)
+                memcpy(out + at, data[lo] + start, take)
             offset += take
             at += take
             n -= take
-            f += 1
+            lo += 1
     return 0
 
 
-def expand_frames(list frame_arrays, const int64_t[::1] frame_starts, const int64_t[:, ::1] reads,
-                  uint8_t[::1] out, int element):
-    """Copy the byte ranges *reads*, rows (offset in the file, number of bytes, where in out), from decompressed zstd
-    frames: *frame_arrays* holds each frame's bytes (uint8 arrays, not copied), and *frame_starts* where each starts in
-    the file, in order. If *element* is more than 1, the bytes of each frame were shuffled in elements of that many
-    bytes (see :mod:`._compressed`), and are unshuffled as they are copied. Raises ValueError if a range is not covered
-    by the frames given, or would fall outside out."""
-    cdef Py_ssize_t k, nf = len(frame_arrays), outlen = out.shape[0], total = 0
-    cdef const uint8_t[::1] view
-    if frame_starts.shape[0] != nf:
-        raise ValueError("One start is needed for each frame")
-    cdef const uint8_t **data = <const uint8_t **> malloc(max(nf, 1) * sizeof(uint8_t *))
-    table = np.empty((nf, 2), dtype=np.int64)
-    cdef int64_t[:, ::1] t = table
+def expand_frames(frames, const int64_t[:, ::1] extents, const int64_t[:, ::1] reads, uint8_t[::1] out,
+                  bint shuffled):
+    """Copy the byte ranges *reads*, rows (offset in the file, number of bytes, where in out), from the decompressed
+    *frames* of a compressed file (see :mod:`._compressed`), a sequence of buffers, of which row k of *extents* gives
+    where frame k starts and ends in the file, in order. Bytes are unshuffled as they are copied if *shuffled*. Raises
+    ValueError if a range is not covered by the frames, or falls outside out."""
+    cdef Py_ssize_t k, nf = extents.shape[0], outlen = out.shape[0]
+    cdef const uint8_t[::1] frame
     cdef int failed
-    cdef uint8_t *o = &out[0] if outlen > 0 else NULL
+    cdef const uint8_t **data = <const uint8_t **> malloc(max(nf, 1) * sizeof(uint8_t *))
+    if data == NULL:
+        raise MemoryError()
     try:
         for k in range(nf):
-            view = frame_arrays[k]
-            data[k] = &view[0] if view.shape[0] > 0 else NULL
-            t[k, 0] = frame_starts[k]
-            t[k, 1] = view.shape[0]
-            total += view.shape[0]
-        # (the arrays stay referenced by frame_arrays while their data are used)
-        if outlen + total >= _NOGIL_NBYTES:
+            frame = frames[k]
+            if frame.shape[0] != extents[k, 1] - extents[k, 0] or frame.shape[0] == 0:
+                raise ValueError("A decompressed frame is not of the size expected")
+            data[k] = &frame[0]  # (valid for as long as frames is)
+        if outlen >= _NOGIL_NBYTES:
             with nogil:
-                failed = _expand_frames(data, t, reads, o, outlen, element)
+                failed = _expand_frames(data, extents, reads, &out[0], outlen, shuffled)
         else:
-            failed = _expand_frames(data, t, reads, o, outlen, element)
+            failed = _expand_frames(data, extents, reads, &out[0] if outlen > 0 else NULL, outlen, shuffled)
     finally:
         free(data)
-    if failed == 1:
-        raise ValueError("A range lies outside the buffer given")
-    if failed == 2:
-        raise ValueError("A range is not covered by the decompressed frames given")
+    if failed:
+        raise ValueError("A byte range is outside the decompressed frames or the buffer")

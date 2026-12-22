@@ -5,6 +5,9 @@ Note that AMR cells are loaded as particles, although this works surprisingly we
 In particular SPH image generation routines automatically switch on an appropriate de-noising scheme to provide
 effective interpolation between cells.
 
+The binary files of an output can be compressed with :func:`compress_output`, and are then read compressed;
+:func:`decompress_output` restores the original files, for programs other than pynbody.
+
 """
 
 import copy
