@@ -203,14 +203,14 @@ def test_copy_derived_arrays():
     f1['r'], f1['j']
 
     f2 = copy.deepcopy(f1)
-    assert (f2['r'] == f1['r']).all()
-    assert f2['r'].derived
+    np.testing.assert_array_equal(f2['r'], f1['r'])
 
     # the derived arrays of the copy must follow its own positions
     f2['pos'] *= 2
     np.testing.assert_allclose(f2['r'], 2 * f1['r'])
     np.testing.assert_allclose(f2['j'], 2 * f1['j'])
     np.testing.assert_allclose(f2['j_x'], 2 * f1['j_x'])
+    assert f2['r'].derived
 
 
 def test_mean_by_mass_units():
