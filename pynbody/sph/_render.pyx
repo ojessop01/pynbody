@@ -216,7 +216,7 @@ def render_image(int nx, int ny,
                  np.ndarray[fused_input_type_3,ndim=1] qty,
                  np.ndarray[fused_input_type_4,ndim=1] mass,
                  np.ndarray[fused_input_type_5,ndim=1] rho,
-                 fixed_input_type smooth_lo, fixed_input_type smooth_hi,
+                 double smooth_lo, double smooth_hi,
                  fixed_input_type z_lo, fixed_input_type z_hi,
                  fixed_input_type min_smooth,
                  kernel,
@@ -298,8 +298,8 @@ def render_image(int nx, int ny,
                     if sm_i<min_smooth:
                         sm_i = min_smooth
 
-                    # check particle smoothing is within specified range
-                    if sm_i<pixel_dx*smooth_lo or sm_i>pixel_dx*smooth_hi : continue
+                    # check particle smoothing is within specified range, given in units of the image width
+                    if sm_i<(<double>x2-x1)*smooth_lo or sm_i>=(<double>x2-x1)*smooth_hi : continue
 
 
                     total_ptcls+=1
@@ -380,7 +380,7 @@ def to_3d_grid(int nx, int ny, int nz,
                  np.ndarray[fused_input_type_3,ndim=1] qty,
                  np.ndarray[fused_input_type_4,ndim=1] mass,
                  np.ndarray[fused_input_type_5,ndim=1] rho,
-                 fixed_input_type smooth_lo, fixed_input_type smooth_hi,
+                 double smooth_lo, double smooth_hi,
                  kernel,
                  wrap_offsets_x=[0], wrap_offsets_y=[0],wrap_offsets_z=[0]) :
 
@@ -435,8 +435,8 @@ def to_3d_grid(int nx, int ny, int nz,
                         sm_i = sm[i]
                         qty_i = qty[i]*mass[i]/rho[i]
 
-                        # check particle smoothing is within specified range
-                        if sm_i<pixel_dx*smooth_lo or sm_i>pixel_dx*smooth_hi : continue
+                        # check particle smoothing is within specified range, given in units of the image width
+                        if sm_i<(<double>x2-x1)*smooth_lo or sm_i>=(<double>x2-x1)*smooth_hi : continue
 
                         total_ptcls+=1
 

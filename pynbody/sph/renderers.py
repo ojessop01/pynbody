@@ -179,9 +179,10 @@ class ImageRendererBase:
         return size
 
     def set_smooth_range(self, smooth_min: float = 0.0, smooth_max: float = None):
-        """Set the range of smoothing lengths in image pixels to be used in the image rendering.
+        """Set the range of smoothing lengths to be used in the image rendering, in units of the image width.
 
-        Any particles with smoothing lengths outside this range will be ignored.
+        Any particles with smoothing lengths outside this range will be ignored. The minimum is included in the range,
+        and the maximum is not, so particles can be divided between renderers by using adjacent ranges.
 
         This is for use by the approximate renderer to render images at multiple resolutions.
 
@@ -191,11 +192,11 @@ class ImageRendererBase:
         Parameters
         ----------
         smooth_min : float, optional
-            The minimum smoothing length to be used in the image rendering, specified in pixels. The default is
-            zero.
+            The minimum smoothing length to be used in the image rendering, as a fraction of the image width. The
+            default is zero.
         smooth_max : float, optional
-            The maximum smoothing length to be used in the image rendering, specified in pixels. If None (default),
-            there is no maximum.
+            The maximum smoothing length to be used in the image rendering, as a fraction of the image width. If None
+            (default), there is no maximum.
         """
         self._smooth_min = smooth_min
         self._smooth_max = np.inf if smooth_max is None else smooth_max
@@ -601,20 +602,22 @@ class ApproximateImageRenderer(MultipassImageRenderer):
         adjusted so that in each stage the smoothing length is within a factor of 2 of the resolution of the image.
         """
         super().__init__(base, levels, share_geometry=False)
+        smooth_min = 0.0
         for level, renderer in enumerate(self._subrenderers):
-            if level == 0:
-                renderer.set_smooth_range(0, factor)
-            elif level == levels - 1:
-                renderer.set_smooth_range(1, None)
-            else:
-                renderer.set_smooth_range(1, factor)
-            renderer.set_resolution(base._geometry.nx // (factor ** level))
+            for n in 'nx', 'ny', 'nz':
+                setattr(renderer.geometry, n, max(getattr(base.geometry, n) // factor ** level, 1))
+            # Each level goes up to factor x its own pixels, and the next starts from exactly the same value, so that
+            # every particle is included once
+            smooth_max = factor / renderer.geometry.nx if level < levels - 1 else None
+            renderer.set_smooth_range(smooth_min, smooth_max)
+            smooth_min = smooth_max
 
     def _apply_zoom(self, images):
         """Apply a zoom to the images, to account for the fact that the images are rendered at different resolutions."""
         zoomed_images = [images[0]]
         for i in images[1:]:
-            zoomed_result = scipy.ndimage.zoom(i, len(images[0])/len(i), order=1, grid_mode=True, mode='grid-constant')
+            zoom = [n_out/n_in for n_out, n_in in zip(images[0].shape, i.shape)]
+            zoomed_result = scipy.ndimage.zoom(i, zoom, order=1, grid_mode=True, mode='grid-constant')
             assert zoomed_result.shape == images[0].shape
             zoomed_images.append(zoomed_result)
         return zoomed_images

@@ -234,6 +234,36 @@ def test_projection_average(simple_test_file):
 
 
 
+@pytest.mark.parametrize("nx, ny", [(512, 256), (400, 700), (500, 500)])
+@pytest.mark.parametrize("threaded", [False, True])
+def test_approximate_image_resolution(simple_test_file, nx, ny, threaded):
+    """Approximate images must work when they are not square, or their resolution is not divisible by the zoom factor"""
+    def render(approximate_fast):
+        return renderers.make_render_pipeline(simple_test_file, 'rho', width=4.0, nx=nx, ny=ny, threaded=threaded,
+                                              out_units='Msol kpc^-2', approximate_fast=approximate_fast).render()
+
+    exact = render(False)
+    approximate = render(True)
+    assert exact.shape == approximate.shape == (ny, nx)
+    # as in test_approximate_images, the images are only close in a mean sense
+    assert abs(np.log10(approximate / exact)).mean() < 0.01
+
+
+@pytest.mark.parametrize("resolution", [500, 1000])
+@pytest.mark.parametrize("smooth_in_pixels", [7.9, 8.0, 8.03, 8.1, 60.0])
+def test_approximate_image_includes_all_smoothing_lengths(smooth_in_pixels, resolution):
+    """Every particle must be in exactly one level of the approximate renderer, whatever its smoothing length"""
+    f = pynbody.new(gas=1)
+    f['pos'].units = 'kpc'
+    f['mass'] = pynbody.array.SimArray([1.0], 'Msol')
+    f['rho'] = pynbody.array.SimArray([1.0], 'Msol kpc^-3')
+    f['smooth'] = pynbody.array.SimArray([smooth_in_pixels / resolution], 'kpc')
+
+    im = pynbody.sph.render_image(f, 'rho', width=1.0, resolution=resolution, out_units='Msol kpc^-2',
+                                  approximate_fast=True)
+    npt.assert_allclose(im.mean(), 1.0, rtol=0.03)
+
+
 @pytest.mark.parametrize("ny_factor, nz_factor", [(1, 2), (2, 1)])
 def test_3d_grid_non_cubic(simple_test_file, ny_factor, nz_factor):
     """Check the grid cell size along each axis is set by the matching n, not by ny (issue #1032)"""
