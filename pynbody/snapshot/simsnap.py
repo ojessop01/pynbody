@@ -417,7 +417,12 @@ class SimSnap(ContainerWithPhysicalUnitsOption, iter_subclasses.IterableSubclass
 
     def __derive_if_required(self, name):
         if name not in list(self.keys()):
-            self._derive_array(name)
+            nd_name = self._array_name_1D_to_ND(name)
+            if self.find_deriving_function(name) is None and nd_name is not None \
+                    and self.find_deriving_function(nd_name) is not None:
+                self[nd_name] # also creates the 1D slices
+            else:
+                self._derive_array(name)
 
     def __resolve_obscuring_family_array(self, name):
         """When a lazy derive or lazy load is about to happen for array given by name, deal with family arrays by the same name

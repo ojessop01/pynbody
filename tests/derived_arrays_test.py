@@ -139,16 +139,30 @@ def test_derived_3d_array_slices_update():
 
     for sim in f, f.dm:
         sim['j']
-        assert (sim['j_z'] == 1.).all()
+        np.testing.assert_allclose(sim['j_z'], 1.)
 
+        # invalidates j, and so must also invalidate its slices
         f['pos'] *= 2
-
-        # j has been invalidated, so its slices must be too
-        assert 'j_z' not in sim.keys()
-        assert (sim['j'] == [0., 0., 2.]).all()
-        assert (sim['j_z'] == 2.).all()
+        np.testing.assert_allclose(sim['j_z'], 2.)
+        np.testing.assert_allclose(sim['j'][:, 2], 2.)
 
         f['pos'] /= 2
+        np.testing.assert_allclose(sim['j_z'], 1.)
+
+
+@pytest.mark.parametrize("family", [None, "dm"])
+def test_derive_3d_array_slice(family):
+    """As when loading, asking for a 1D slice should derive the 3D array if necessary"""
+    f = pynbody.new(dm=2, gas=2)
+    f['pos'] = [[1., 0., 0.]] * 4
+    f['vel'] = [[0., 1., 0.]] * 4
+    sim = f if family is None else getattr(f, family)
+
+    np.testing.assert_allclose(sim['j_z'], 1.)
+    np.testing.assert_allclose(sim['j'][:, 2], 1.)
+
+    with pytest.raises(KeyError):
+        sim['nonexistent_z']
 
 
 def test_delete_3d_array_slices():
