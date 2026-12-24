@@ -194,6 +194,25 @@ def test_copy():
     # copied in from IndexedSimArrays
 
 
+def test_copy_derived_arrays():
+    import copy
+
+    f1 = pynbody.new(dm=2, gas=2)
+    f1['pos'] = np.arange(12.).reshape(4, 3)
+    f1['vel'] = np.ones((4, 3))
+    f1['r'], f1['j']
+
+    f2 = copy.deepcopy(f1)
+    np.testing.assert_array_equal(f2['r'], f1['r'])
+
+    # the derived arrays of the copy must follow its own positions
+    f2['pos'] *= 2
+    np.testing.assert_allclose(f2['r'], 2 * f1['r'])
+    np.testing.assert_allclose(f2['j'], 2 * f1['j'])
+    np.testing.assert_allclose(f2['j_x'], 2 * f1['j_x'])
+    assert f2['r'].derived
+
+
 def test_mean_by_mass_units():
     f['pos'].units = 'kpc'
     f['mass'].units = 'Msol'

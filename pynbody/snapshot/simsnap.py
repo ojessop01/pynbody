@@ -1885,6 +1885,10 @@ class SimSnap(ContainerWithPhysicalUnitsOption, iter_subclasses.IterableSubclass
             new_snap._family_slice[k] = copy.copy(self._get_family_slice(k))
 
         for k in list(self.keys()):
+            name = self._array_name_1D_to_ND(k) or k
+            if self.is_derived_array(name) and new_snap.find_deriving_function(name) is not None:
+                # leave it to be derived again when required, so that it stays consistent with the rest of the copy
+                continue
             new_snap[k] = self[k]
 
         for k in self.family_keys():
