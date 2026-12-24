@@ -249,17 +249,19 @@ def test_approximate_image_resolution(simple_test_file, nx, ny, threaded):
     assert abs(np.log10(approximate / exact)).mean() < 0.01
 
 
-@pytest.mark.parametrize("smooth_in_pixels", [7.9, 8.03, 8.1, 60.0])
-def test_approximate_image_includes_all_smoothing_lengths(smooth_in_pixels):
-    """No particle may fall between the levels of the approximate renderer, whatever its smoothing length"""
+@pytest.mark.parametrize("resolution", [500, 1000])
+@pytest.mark.parametrize("smooth_in_pixels", [7.9, 8.0, 8.03, 8.1, 60.0])
+def test_approximate_image_includes_all_smoothing_lengths(smooth_in_pixels, resolution):
+    """Every particle must be in exactly one level of the approximate renderer, whatever its smoothing length"""
     f = pynbody.new(gas=1)
     f['pos'].units = 'kpc'
     f['mass'] = pynbody.array.SimArray([1.0], 'Msol')
     f['rho'] = pynbody.array.SimArray([1.0], 'Msol kpc^-3')
-    f['smooth'] = pynbody.array.SimArray([smooth_in_pixels / 500], 'kpc')
+    f['smooth'] = pynbody.array.SimArray([smooth_in_pixels / resolution], 'kpc')
 
-    im = pynbody.sph.render_image(f, 'rho', width=1.0, resolution=500, out_units='Msol kpc^-2', approximate_fast=True)
-    npt.assert_allclose(im.sum() / 500**2, 1.0, rtol=0.03)
+    im = pynbody.sph.render_image(f, 'rho', width=1.0, resolution=resolution, out_units='Msol kpc^-2',
+                                  approximate_fast=True)
+    npt.assert_allclose(im.mean(), 1.0, rtol=0.03)
 
 
 @pytest.mark.parametrize("ny_factor, nz_factor", [(1, 2), (2, 1)])
