@@ -81,6 +81,36 @@ def test_subscript():
     assert len(a) == 6
 
 
+def test_negative_subscript():
+    f_neg = pynbody.new(dm=2, star=10)
+    f_neg['mass'] = np.arange(12.)
+    f_neg.star['foo'] = np.arange(10.)
+
+    # -1 and 11 are the same particle, so must have the same values for all arrays
+    assert f_neg[-1]['mass'] == f_neg[11]['mass'] == [11.]
+    assert f_neg[-1].star['foo'] == f_neg[11].star['foo'] == [9.]
+    assert f_neg[-1] == f_neg[11]
+
+
+def test_negative_subscript_multiple_families():
+    f_neg = pynbody.new(dm=2, gas=3, star=4)
+    f_neg.star['foo'] = np.arange(4.)
+
+    sub = f_neg[[0, -6, -3, -1]]
+    np.testing.assert_array_equal(sub.star['foo'], [1., 3.])
+    np.testing.assert_array_equal(sub.get_index_list(f_neg), [0, 3, 6, 8])
+
+    sub.star['foo'] = [10., 20.]
+    np.testing.assert_array_equal(f_neg.star['foo'], [0., 10., 2., 20.])
+
+
+def test_negative_subscript_small_integer_type():
+    """The index array may have a type that is too small for the length of the snapshot"""
+    f_neg = pynbody.new(dm=200)
+    f_neg['mass'] = np.arange(200.)
+    np.testing.assert_array_equal(f_neg[np.array([-1, 3], dtype=np.int8)]['mass'], [199., 3.])
+
+
 def test_noarray():
     def check(z, x):
         with pytest.raises(KeyError):
