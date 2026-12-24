@@ -225,7 +225,8 @@ class IndexingViewMixin:
 
         if len(index_array) > 0 and index_array.min() < 0:
             # Make end-relative indices start-relative, since below we calculate offsets relative to each family
-            index_array = np.where(index_array < 0, index_array + len(self._subsnap_base), index_array)
+            # (np.int64 because the index array may have a type that can't hold the length of the snapshot)
+            index_array = np.where(index_array < 0, index_array + np.int64(len(self._subsnap_base)), index_array)
 
         if allow_family_sort:
             sort_ar = np.argsort(findex)
