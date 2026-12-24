@@ -132,6 +132,56 @@ def test_derived_family_array_update():
 
 
 
+def test_derived_3d_array_slices_update():
+    f = pynbody.new(dm=2, gas=2)
+    f['pos'] = [[1., 0., 0.]] * 4
+    f['vel'] = [[0., 1., 0.]] * 4
+
+    for sim in f, f.dm:
+        sim['j']
+        np.testing.assert_allclose(sim['j_z'], 1.)
+
+        # invalidates j, and so must also invalidate its slices
+        f['pos'] *= 2
+        np.testing.assert_allclose(sim['j_z'], 2.)
+        np.testing.assert_allclose(sim['j'][:, 2], 2.)
+
+        f['pos'] /= 2
+        np.testing.assert_allclose(sim['j_z'], 1.)
+
+
+@pytest.mark.parametrize("family", [None, "dm"])
+def test_derive_3d_array_slice(family):
+    """As when loading, asking for a 1D slice should derive the 3D array if necessary"""
+    f = pynbody.new(dm=2, gas=2)
+    f['pos'] = [[1., 0., 0.]] * 4
+    f['vel'] = [[0., 1., 0.]] * 4
+    sim = f if family is None else getattr(f, family)
+
+    np.testing.assert_allclose(sim['j_z'], 1.)
+    np.testing.assert_allclose(sim['j'][:, 2], 1.)
+
+    with pytest.raises(KeyError):
+        sim['nonexistent_z']
+
+
+def test_delete_3d_array_slices():
+    f = pynbody.new(dm=2, gas=2, star=2)
+    f['vec'] = np.ones((6, 3))
+    f.dm['fam_vec'] = np.ones((2, 3))
+    f.gas['fam_vec'] = np.ones((2, 3))
+
+    del f['vec']
+    assert 'vec_x' not in f.keys()
+
+    del f.dm['fam_vec']
+    assert 'fam_vec_x' not in f.dm.keys()
+    assert 'fam_vec_x' in f.gas.keys()
+
+    del f['fam_vec']
+    assert 'fam_vec_x' not in f.gas.keys()
+
+
 def test_derived_quantity_class_override():
     """tests that the right subclass is selected for a derived quantity, whether
     or not we use the deprecated method"""
